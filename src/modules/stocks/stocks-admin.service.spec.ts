@@ -239,6 +239,31 @@ describe('StocksAdminService', () => {
       });
     });
 
+    it.each([
+      ['외부 URL', 'https://cdn.example.com/main.png', null],
+      [
+        '상장 신청 이미지',
+        '/api/stocks/listing-images/3/main',
+        '/api/admin/stocks/18/main-image',
+      ],
+      [
+        '관리자가 바꾼 이미지',
+        '/api/stocks/18/main-image?v=3f2a9c1e',
+        '/api/admin/stocks/18/main-image',
+      ],
+    ])(
+      '%s면 관리자 이미지 경로를 알맞게 준다',
+      async (_, mainImageUrl, mainImageAdminPath) => {
+        stock.findFirst.mockResolvedValue(stockOf({ mainImageUrl }));
+        order.count.mockResolvedValue(0);
+
+        await expect(service.getStock(18)).resolves.toMatchObject({
+          mainImageUrl,
+          mainImageAdminPath,
+        });
+      },
+    );
+
     it('지표가 없으면 null로 내려준다', async () => {
       stock.findFirst.mockResolvedValue(
         stockOf({ mau: null, transactionVolume: null, metricsEndDate: null }),
