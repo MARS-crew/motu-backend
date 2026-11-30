@@ -108,6 +108,29 @@ export class AdminActivityLogsService {
     };
   }
 
+  /**
+   * 대상을 그 상태로 바꾼 가장 최근 기록의 사유와 처리일. 없으면 null.
+   * 예) 정지 관리자 로그인 안내: findLatestStatusChange(ADMIN, userId, ADMIN_STATUS_CHANGE, 'BLOCKED')
+   */
+  async findLatestStatusChange(
+    targetType: AdminActivityTarget,
+    targetId: number,
+    action: AdminActivityAction,
+    userStatus: string,
+  ): Promise<{ reason: string | null; createDate: Date } | null> {
+    return this.prisma.adminActivityLog.findFirst({
+      where: {
+        targetType,
+        targetId: BigInt(targetId),
+        action,
+        result: AdminActivityResult.SUCCESS,
+        afterValue: { path: ['userStatus'], equals: userStatus },
+      },
+      orderBy: [{ createDate: 'desc' }, { id: 'desc' }],
+      select: { reason: true, createDate: true },
+    });
+  }
+
   /** 변경 전·후 값과 사유를 포함한 상세 */
   async getLog(activityLogId: number): Promise<GetAdminActivityLogResDto> {
     const log = await this.prisma.adminActivityLog.findUnique({
