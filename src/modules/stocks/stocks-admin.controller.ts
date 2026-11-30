@@ -74,12 +74,12 @@ export class StocksAdminController {
   @ApiOperation({
     summary: '상장 상품 정보 수정',
     description:
-      '상품명·카테고리·노출 상태(필수), 한 줄 소개·상품 소개·공식 URL·MAU·거래액·지표 기준일(선택, null이면 지움), 수정 사유(필수). 바뀐 항목만 관리자 활동 이력(STOCK_UPDATE)에 남는다. 거래 상태는 바꾸지 않는다.',
+      '상품명·카테고리·노출 상태(필수), 한 줄 소개·상품 소개·공식 URL·MAU·거래액·지표 기준일(선택, null이면 지움), 대표 이미지 첨부 묶음 ID(선택), 수정 사유(필수). 대표 이미지는 관리자 본인이 MAIN_IMAGE 묶음에 이미지 1개를 저장해 보내고, 연결한 묶음은 동결된다. 바뀐 항목만 관리자 활동 이력(STOCK_UPDATE)에 남는다. 거래 상태는 바꾸지 않는다.',
   })
   @ApiOkResponse({ type: GetAdminStockResDto })
   @ApiBadRequestResponse({
     description:
-      'STOCK_NOT_CHANGED / STOCK_METRICS_DATE_REQUIRED / STOCK_SECTOR_NOT_FOUND',
+      'STOCK_NOT_CHANGED / STOCK_METRICS_DATE_REQUIRED / STOCK_SECTOR_NOT_FOUND / STOCK_INVALID_MAIN_IMAGE',
   })
   @ApiNotFoundResponse({ description: 'STOCK_NOT_FOUND' })
   updateStock(
