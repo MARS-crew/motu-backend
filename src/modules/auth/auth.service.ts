@@ -12,6 +12,8 @@ import { EnvironmentVariables } from '../../config/env.validation.js';
 import { MailSender } from '../../common/mail/mail-sender.js';
 import { MailErrors } from '../../common/mail/mail.errors.js';
 import {
+  AdminActivityAction,
+  AdminActivityTarget,
   AdminLoginFailureReason,
   Prisma,
   Role,
@@ -20,6 +22,7 @@ import {
   VerificationChannel,
   VerificationPurpose,
 } from '../../generated/prisma/client.js';
+import { AdminActivityLogsService } from '../admin-activity-logs/admin-activity-logs.service.js';
 import { AdminLoginHistoriesService } from '../admin-login-histories/admin-login-histories.service.js';
 import {
   hashDeviceId,
@@ -70,6 +73,7 @@ export class AuthService {
     private readonly mailSender: MailSender,
     private readonly twoFactorService: TwoFactorService,
     private readonly adminLoginHistories: AdminLoginHistoriesService,
+    private readonly adminActivityLogs: AdminActivityLogsService,
   ) {}
 
   /**
@@ -88,6 +92,18 @@ export class AuthService {
     const blockedReason = STATUS_FAILURE_REASONS[user.userStatus];
     if (user.role === Role.ADMIN && blockedReason) {
       await this.recordAdminLoginFailure(user.id, blockedReason, client);
+    }
+    // 정지 관리자는 비밀번호가 맞을 때만 정지 사유·처리일을 알려 준다. 아이디만으로는 사유를 볼 수 없다.
+    if (
+      user.role === Role.ADMIN &&
+      user.userStatus === UserStatus.BLOCKED &&
+      (await verify(user.password, dto.password))
+    ) {
+      throw new BusinessException(
+        AuthErrors.ACCOUNT_BLOCKED,
+        undefined,
+        await this.adminBlockDetails(user.id),
+      );
     }
     this.assertLoginAllowed(user);
 
@@ -499,6 +515,22 @@ export class AuthService {
       throw new BusinessException(AuthErrors.UNAUTHORIZED);
     }
     this.assertLoginAllowed(user);
+  }
+
+  /** 관리자 상태 변경에서 정지로 바꾼 가장 최근 기록. 기록이 없으면 둘 다 null이다. */
+  private async adminBlockDetails(
+    adminId: number,
+  ): Promise<{ reason: string | null; blockedDate: Date | null }> {
+    const log = await this.adminActivityLogs.findLatestStatusChange(
+      AdminActivityTarget.ADMIN,
+      adminId,
+      AdminActivityAction.ADMIN_STATUS_CHANGE,
+      UserStatus.BLOCKED,
+    );
+    return {
+      reason: log?.reason ?? null,
+      blockedDate: log?.createDate ?? null,
+    };
   }
 
   private assertLoginAllowed(user: Pick<User, 'userStatus'>): void {
