@@ -1,5 +1,6 @@
 import { Controller, Get, Header, Param, StreamableFile } from '@nestjs/common';
 import {
+  ApiBearerAuth,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -7,21 +8,23 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Public } from '../../common/auth/public.decorator.js';
-import { BusinessException } from '../../common/exceptions/business.exception.js';
+import { Roles } from '../../common/auth/roles.decorator.js';
 import { ParseIdPipe } from '../../common/pipes/parse-id.pipe.js';
-import { PrismaService } from '../../common/prisma/prisma.service.js';
-import { AttachmentPurpose } from '../../generated/prisma/client.js';
-import { FileErrors } from '../files/files.errors.js';
-import { FilesService } from '../files/files.service.js';
+import { Role } from '../../generated/prisma/client.js';
+import { StockImageFile, StockImagesService } from './stock-images.service.js';
 
-/** 관리자가 바꾼 상품 대표 이미지. 상장 신청 이미지와 같이 공개 상품만 제공한다. */
+const toStream = (file: StockImageFile) =>
+  new StreamableFile(file.body, {
+    type: file.contentType,
+    length: file.body.length,
+    disposition: 'inline',
+  });
+
+/** 관리자가 바꾼 상품 대표 이미지. 회원 화면은 공개 상품만, 관리자 화면은 노출 상태와 관계없이 제공한다. */
 @ApiTags('Stocks')
 @Controller('stocks')
 export class StockImagesController {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly files: FilesService,
-  ) {}
+  constructor(private readonly stockImages: StockImagesService) {}
 
   @Public()
   @Get(':stockId/main-image')
@@ -36,34 +39,29 @@ export class StockImagesController {
   @ApiOkResponse({ schema: { type: 'string', format: 'binary' } })
   @ApiNotFoundResponse({ description: 'FILE_NOT_FOUND' })
   async mainImage(@Param('stockId', ParseIdPipe) stockId: number) {
-    const stock = await this.prisma.stock.findFirst({
-      where: {
-        id: stockId,
-        isDeleted: false,
-        isPublic: true,
-        mainImageCollectionId: { not: null },
-      },
-      select: { mainImageCollection: { select: { id: true, userId: true } } },
-    });
-    const collection = stock?.mainImageCollection;
-    if (!collection) throw new BusinessException(FileErrors.NOT_FOUND);
-    const saved = await this.files.getSavedCollection(
-      collection.userId,
-      collection.id,
-    );
-    const image = saved.attachments[0];
-    if (!image?.contentType?.startsWith('image/'))
-      throw new BusinessException(FileErrors.NOT_FOUND);
-    const file = await this.files.download(
-      collection.userId,
-      collection.id,
-      image.id,
-      AttachmentPurpose.MAIN_IMAGE,
-    );
-    return new StreamableFile(file.body, {
-      type: file.contentType,
-      length: file.body.length,
-      disposition: 'inline',
-    });
+    return toStream(await this.stockImages.getPublicMainImage(stockId));
+  }
+}
+
+@ApiTags('Admin - Stocks')
+@ApiBearerAuth()
+@Roles(Role.ADMIN)
+@Controller('admin/stocks')
+export class AdminStockImagesController {
+  constructor(private readonly stockImages: StockImagesService) {}
+
+  @Get(':stockId/main-image')
+  @Header('Cache-Control', 'no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  @ApiOperation({
+    summary: '상품 대표 이미지 (관리자)',
+    description:
+      '비공개 상품도 지금 대표 이미지(관리자가 바꾼 이미지 또는 상장 신청 이미지)를 내려준다. 상세의 mainImageAdminPath가 있을 때 토큰을 붙여 받는다. 외부 URL 이미지는 404다.',
+  })
+  @ApiProduces('image/png', 'image/jpeg')
+  @ApiOkResponse({ schema: { type: 'string', format: 'binary' } })
+  @ApiNotFoundResponse({ description: 'FILE_NOT_FOUND' })
+  async mainImage(@Param('stockId', ParseIdPipe) stockId: number) {
+    return toStream(await this.stockImages.getAdminMainImage(stockId));
   }
 }
