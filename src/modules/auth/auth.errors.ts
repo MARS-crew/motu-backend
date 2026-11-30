@@ -18,6 +18,12 @@ export const AuthErrors = {
     message: '이용이 정지된 계정입니다. 문의하기를 통해 확인해 주세요.',
     status: HttpStatus.FORBIDDEN,
   },
+  /** 탈퇴한 관리자 로그인 (ADM-AUTH-01-E01). 회원 탈퇴는 아이디가 바뀌어 일반 로그인 실패로 응답한다. */
+  ADMIN_ACCOUNT_WITHDRAWN: {
+    code: 'AUTH_ADMIN_ACCOUNT_WITHDRAWN',
+    message: '탈퇴한 관리자 계정입니다.',
+    status: HttpStatus.FORBIDDEN,
+  },
   UNAUTHORIZED: {
     code: 'AUTH_UNAUTHORIZED',
     message: '로그인이 필요합니다.',
