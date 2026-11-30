@@ -143,7 +143,7 @@
 
 | 탭 | 필드 |
 |------|------|
-| 기본 정보 | `summary`(한 줄 소개), `description`(상품 소개), `operatorName`, `officialUrl`, `logoImageUrl`, `mainImageUrl`, `isPublic` |
+| 기본 정보 | `summary`(한 줄 소개), `description`(상품 소개), `operatorName`, `officialUrl`, `logoImageUrl`, `mainImageUrl`, `mainImageAdminPath`, `isPublic` |
 | 거래 정보 | `currentPrice`, `listedShares`(총 발행량), `listingDate`(거래 시작일시), `openOrderCount`(미체결 주문 건수), `tradeStatus`, `statusNotice`(사용자 안내문) |
 | 서비스 지표 (ADM-PRD-02-02) | `metrics { mau, transactionVolume, baseDate }`. 값이 없으면 null이고 화면에는 '미등록'으로 표시합니다. |
 | 변경 이력 (ADM-PRD-02-01) | [관리자 활동 이력](admin-activity-logs.md) `GET /api/admin/activity-logs?targetType=STOCK&targetId={stockId}` |
@@ -172,19 +172,35 @@
 | `officialUrl` |  | 공식 URL (https, 500자 이내). null이면 지움 |
 | `mau`, `transactionVolume` |  | 서비스 지표 (0 이상 정수). null이면 지움 |
 | `metricsBaseDate` |  | 지표 기준일 `YYYY-MM-DD`. MAU나 거래액이 남아 있으면 필수 |
+| `mainImageCollectionId` |  | 새 대표 이미지의 첨부 묶음 ID. 바꿀 때만 보냄 (아래 순서) |
 
 응답: 수정된 [상장 상품 상세](#상장-상품-상세-adm-prd-02)
 
 - 선택 항목은 **보내지 않으면 그대로**, **null을 보내면 지웁니다.** 화면 폼을 그대로 보내면 됩니다.
 - 바뀐 항목만 저장하고, 변경 전·후 값과 사유를 관리자 활동 이력(`STOCK_UPDATE`)에 남깁니다. 변경 내용 확인 모달은 프론트에서 기존 상세와 비교해 보여 줍니다.
 - 거래 상태는 이 API로 바꾸지 않습니다. 아래 거래 중지·재개·종료를 씁니다.
-- 대표 이미지 변경은 아직 지원하지 않습니다. 승인된 상품의 이미지를 어떻게 저장·제공할지 상장 승인 작업과 함께 정합니다.
+
+**대표 이미지 변경** (ADM-PRD-03 ② [이미지 파일 선택])
+
+1. `POST /api/files/collections` `{ purpose: "MAIN_IMAGE" }`로 묶음을 만듭니다.
+2. `POST /api/files/collections/:id/uploads`(multipart `files`)로 이미지 1개를 올립니다. JPG/JPEG/PNG, 10MiB 이하입니다.
+3. `PUT /api/files/collections/:id` `{ attachmentIds: [업로드한 ID] }`로 저장합니다.
+4. 상품 수정 요청에 `mainImageCollectionId`를 넣어 [저장]합니다. 자세한 파일 API는 [파일·외부 링크](files.md)에 있습니다.
+
+
+**관리자 화면의 대표 이미지**: 상세의 `mainImageAdminPath`가 있으면 `GET /api/admin/stocks/:stockId/main-image`를 **관리자 토큰을 붙여** 받아(blob) 보여 줍니다. 비공개 상품도 보이고, 관리자가 바꾼 이미지와 상장 신청 이미지를 모두 다룹니다. `mainImageAdminPath`가 `null`이면 외부 URL이므로 `mainImageUrl`을 그대로 씁니다.
+
+- 저장하면 `mainImageUrl`이 `/api/stocks/:stockId/main-image?v=...`로 바뀝니다. 회원 상품 상세·목록도 같은 주소를 씁니다. `v`는 이미지가 바뀔 때마다 달라집니다.
+- `GET /api/stocks/:stockId/main-image`(회원 화면용)는 로그인 없이 이미지를 내려줍니다. 상장 신청 이미지와 같이 **공개 상품만** 제공하고, 비공개 상품이면 404 `FILE_NOT_FOUND`입니다.
+- 상품에 연결한 묶음은 동결되어 파일을 더 올리거나 지울 수 없습니다. 다시 바꾸려면 새 묶음을 만듭니다.
+- 이미 연결된 묶음을 다시 보내면 바뀐 항목이 없는 것으로 봅니다. 활동 이력에는 "대표 이미지 수정"과 변경 전·후 주소가 남습니다.
 
 | 에러 | 상황 |
 |------|------|
 | 400 `STOCK_NOT_CHANGED` | 바뀐 항목이 없음 |
 | 400 `STOCK_METRICS_DATE_REQUIRED` | MAU·거래액이 있는데 지표 기준일이 없음 |
 | 400 `STOCK_SECTOR_NOT_FOUND` | 없는 카테고리 코드 |
+| 400 `STOCK_INVALID_MAIN_IMAGE` | 없거나 다른 사람의 묶음, 대표 이미지 용도가 아님, 저장된 이미지가 정확히 1개가 아님 |
 | 400 `BAD_REQUEST` | 필수값 누락, 길이·형식 오류 (사유 누락이면 "사유 입력은 필수입니다.") |
 | 404 `STOCK_NOT_FOUND` | 없거나 삭제된 상품 |
 

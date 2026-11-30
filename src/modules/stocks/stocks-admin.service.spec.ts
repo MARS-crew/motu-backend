@@ -3,12 +3,17 @@ import {
   AdminActivityAction,
   AdminActivityTarget,
   AnomalyAction,
+  AttachmentKind,
+  AttachmentPurpose,
   OrderStatus,
   TradeStatus,
 } from '../../generated/prisma/client.js';
 import { AdminActivityLogsService } from '../admin-activity-logs/admin-activity-logs.service.js';
 import { AnomaliesService } from '../anomalies/anomalies.service.js';
 import { ChartsService } from '../charts/charts.service.js';
+import { BusinessException } from '../../common/exceptions/business.exception.js';
+import { FileErrors } from '../files/files.errors.js';
+import { FilesService } from '../files/files.service.js';
 import {
   StockTradingService,
   TradeStatusHooks,
@@ -41,6 +46,10 @@ describe('StocksAdminService', () => {
   const chartsService = { getDailySummaries: vi.fn() };
   const adminActivityLogs = { record: vi.fn() };
   const anomalies = { assertActionable: vi.fn(), resolve: vi.fn() };
+  const files = {
+    getSavedCollection: vi.fn(),
+    freezeSavedCollection: vi.fn(),
+  };
   /** 매칭 대신 훅을 그대로 실행한다. 현재 상품은 stock.findFirst의 값이다. */
   const runHooks =
     (canceledCount: number) =>
@@ -61,6 +70,7 @@ describe('StocksAdminService', () => {
     stockTrading as unknown as StockTradingService,
     adminActivityLogs as unknown as AdminActivityLogsService,
     anomalies as unknown as AnomaliesService,
+    files as unknown as FilesService,
   );
 
   const stockOf = (overrides: Record<string, unknown> = {}) => ({
@@ -229,6 +239,31 @@ describe('StocksAdminService', () => {
       });
     });
 
+    it.each([
+      ['외부 URL', 'https://cdn.example.com/main.png', null],
+      [
+        '상장 신청 이미지',
+        '/api/stocks/listing-images/3/main',
+        '/api/admin/stocks/18/main-image',
+      ],
+      [
+        '관리자가 바꾼 이미지',
+        '/api/stocks/18/main-image?v=3f2a9c1e',
+        '/api/admin/stocks/18/main-image',
+      ],
+    ])(
+      '%s면 관리자 이미지 경로를 알맞게 준다',
+      async (_, mainImageUrl, mainImageAdminPath) => {
+        stock.findFirst.mockResolvedValue(stockOf({ mainImageUrl }));
+        order.count.mockResolvedValue(0);
+
+        await expect(service.getStock(18)).resolves.toMatchObject({
+          mainImageUrl,
+          mainImageAdminPath,
+        });
+      },
+    );
+
     it('지표가 없으면 null로 내려준다', async () => {
       stock.findFirst.mockResolvedValue(
         stockOf({ mau: null, transactionVolume: null, metricsEndDate: null }),
@@ -343,6 +378,124 @@ describe('StocksAdminService', () => {
         service.updateStock(18, dtoOf({ metricsBaseDate: null }), action),
       ).rejects.toMatchObject({
         response: { code: 'STOCK_METRICS_DATE_REQUIRED' },
+      });
+    });
+
+    describe('대표 이미지', () => {
+      const COLLECTION_ID = '3f2a9c1e-8b7d-4c5e-9f10-2a3b4c5d6e7f';
+      const imageOf = (overrides: Record<string, unknown> = {}) => ({
+        id: 'a1',
+        kind: AttachmentKind.FILE,
+        contentType: 'image/png',
+        saved: true,
+        ...overrides,
+      });
+      const collectionOf = (overrides: Record<string, unknown> = {}) => ({
+        id: COLLECTION_ID,
+        purpose: AttachmentPurpose.MAIN_IMAGE,
+        description: null,
+        attachments: [imageOf()],
+        ...overrides,
+      });
+
+      it('관리자 본인의 저장된 이미지 묶음을 연결하고 동결한다', async () => {
+        files.getSavedCollection.mockResolvedValue(collectionOf());
+
+        await service.updateStock(
+          18,
+          dtoOf({ mainImageCollectionId: COLLECTION_ID }),
+          action,
+        );
+
+        expect(files.getSavedCollection).toHaveBeenCalledWith(
+          1,
+          COLLECTION_ID,
+          tx,
+        );
+        expect(files.freezeSavedCollection).toHaveBeenCalledWith(
+          1,
+          COLLECTION_ID,
+          tx,
+        );
+        expect(stock.update).toHaveBeenCalledWith({
+          where: { id: 18 },
+          data: expect.objectContaining({
+            mainImageCollectionId: COLLECTION_ID,
+            mainImageUrl: '/api/stocks/18/main-image?v=3f2a9c1e',
+          }),
+        });
+        expect(adminActivityLogs.record).toHaveBeenCalledWith(
+          expect.objectContaining({
+            summary: '대표 이미지 수정',
+            before: { mainImageUrl: 'https://cdn.example.com/main.png' },
+            after: { mainImageUrl: '/api/stocks/18/main-image?v=3f2a9c1e' },
+          }),
+          tx,
+        );
+      });
+
+      it('이미 연결한 묶음을 다시 보내면 바뀐 것이 없다', async () => {
+        stock.findFirst.mockResolvedValue(
+          stockOf({
+            statusNotice: null,
+            mainImageCollectionId: COLLECTION_ID,
+            mainImageUrl: '/api/stocks/18/main-image?v=3f2a9c1e',
+          }),
+        );
+
+        await expect(
+          service.updateStock(
+            18,
+            dtoOf({ mainImageCollectionId: COLLECTION_ID }),
+            action,
+          ),
+        ).rejects.toMatchObject({ response: { code: 'STOCK_NOT_CHANGED' } });
+        expect(files.getSavedCollection).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['다른 용도의 묶음', collectionOf({ purpose: AttachmentPurpose.LOGO })],
+        ['저장된 이미지가 없음', collectionOf({ attachments: [] })],
+        [
+          '이미지가 2개',
+          collectionOf({ attachments: [imageOf(), imageOf({ id: 'a2' })] }),
+        ],
+        [
+          '이미지가 아닌 파일',
+          collectionOf({
+            attachments: [imageOf({ contentType: 'application/pdf' })],
+          }),
+        ],
+      ])('%s이면 400', async (_, collection) => {
+        files.getSavedCollection.mockResolvedValue(collection);
+
+        await expect(
+          service.updateStock(
+            18,
+            dtoOf({ mainImageCollectionId: COLLECTION_ID }),
+            action,
+          ),
+        ).rejects.toMatchObject({
+          response: { code: 'STOCK_INVALID_MAIN_IMAGE' },
+        });
+        expect(files.freezeSavedCollection).not.toHaveBeenCalled();
+        expect(stock.update).not.toHaveBeenCalled();
+      });
+
+      it('없거나 다른 사람의 묶음이면 400', async () => {
+        files.getSavedCollection.mockRejectedValue(
+          new BusinessException(FileErrors.NOT_FOUND),
+        );
+
+        await expect(
+          service.updateStock(
+            18,
+            dtoOf({ mainImageCollectionId: COLLECTION_ID }),
+            action,
+          ),
+        ).rejects.toMatchObject({
+          response: { code: 'STOCK_INVALID_MAIN_IMAGE' },
+        });
       });
     });
 

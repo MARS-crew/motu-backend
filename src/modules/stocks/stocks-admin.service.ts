@@ -6,6 +6,8 @@ import {
   AdminActivityAction,
   AdminActivityTarget,
   AnomalyAction,
+  AttachmentKind,
+  AttachmentPurpose,
   OrderStatus,
   Prisma,
   Sector,
@@ -15,6 +17,7 @@ import {
 import { AdminActivityLogsService } from '../admin-activity-logs/admin-activity-logs.service.js';
 import { AnomaliesService } from '../anomalies/anomalies.service.js';
 import { ChartsService } from '../charts/charts.service.js';
+import { FilesService } from '../files/files.service.js';
 import {
   StockTradingService,
   TradeStatusHooks,
@@ -30,6 +33,7 @@ import {
   AdminStockItemResDto,
   GetAdminStocksResDto,
 } from './dto/res/get-admin-stocks-res.dto.js';
+import { mainImageAdminPathOf } from './stock-images.service.js';
 import { StockVisibility } from './stocks.constants.js';
 import { StockErrors } from './stocks.errors.js';
 
@@ -53,6 +57,7 @@ const EDITABLE_FIELD_LABELS = {
   mau: 'MAU',
   transactionVolume: '거래액',
   metricsBaseDate: '지표 기준일',
+  mainImageUrl: '대표 이미지',
 } as const;
 type EditableField = keyof typeof EDITABLE_FIELD_LABELS;
 type EditableValues = Record<EditableField, string | number | boolean | null>;
@@ -66,6 +71,10 @@ export interface StockAdminAction {
 /** 상품 ID로 찾는 검색어. 예) 18, 018, PRD-018 */
 const STOCK_ID_KEYWORD = /^(?:PRD-)?0*(\d{1,9})$/i;
 
+/** 관리자가 바꾼 대표 이미지 경로. 묶음이 바뀌면 주소도 바뀌어 이전 이미지 캐시를 쓰지 않는다. */
+export const mainImageUrlOf = (stockId: number, collectionId: string) =>
+  `/api/stocks/${stockId}/main-image?v=${collectionId.slice(0, 8)}`;
+
 /** 관리자 상품 관리. 사용자 노출 여부와 상관없이 삭제되지 않은 상품을 모두 다룬다. */
 @Injectable()
 export class StocksAdminService {
@@ -75,6 +84,7 @@ export class StocksAdminService {
     private readonly stockTrading: StockTradingService,
     private readonly adminActivityLogs: AdminActivityLogsService,
     private readonly anomalies: AnomaliesService,
+    private readonly files: FilesService,
   ) {}
 
   /** 상장 상품 목록. 최근 등록순이다. */
@@ -129,6 +139,7 @@ export class StocksAdminService {
       officialUrl: stock.officialUrl,
       logoImageUrl: stock.logoImageUrl,
       mainImageUrl: stock.mainImageUrl,
+      mainImageAdminPath: mainImageAdminPathOf(stock.id, stock.mainImageUrl),
       listedShares: Number(stock.listedShares),
       openOrderCount,
       statusNotice: stock.statusNotice,
@@ -173,6 +184,10 @@ export class StocksAdminService {
         dto.metricsBaseDate === undefined
           ? before.metricsBaseDate
           : dto.metricsBaseDate,
+      mainImageUrl:
+        dto.mainImageCollectionId === undefined
+          ? before.mainImageUrl
+          : mainImageUrlOf(stockId, dto.mainImageCollectionId),
     };
 
     if (
@@ -197,9 +212,20 @@ export class StocksAdminService {
     }
 
     await this.prisma.$transaction(async (tx) => {
+      const mainImageCollectionId = changed.includes('mainImageUrl')
+        ? await this.useMainImage(
+            action.adminId,
+            dto.mainImageCollectionId as string,
+            tx,
+          )
+        : undefined;
       await tx.stock.update({
         where: { id: stockId },
         data: {
+          ...(mainImageCollectionId && {
+            mainImageCollectionId,
+            mainImageUrl: after.mainImageUrl as string,
+          }),
           name: after.name as string,
           sectorCode: after.sectorCode as number,
           isPublic: after.isPublic as boolean,
@@ -411,7 +437,40 @@ export class StocksAdminService {
           : Number(stock.transactionVolume),
       // DATE 컬럼은 UTC 자정으로 읽히므로 날짜 부분만 비교한다.
       metricsBaseDate: stock.metricsEndDate?.toISOString().slice(0, 10) ?? null,
+      mainImageUrl: stock.mainImageUrl,
     };
+  }
+
+  /**
+   * 관리자 본인이 저장한 대표 이미지 묶음인지 확인하고, 상품에 연결한 뒤에는 바꾸거나 지울 수 없게 동결한다.
+   * 묶음은 같은 트랜잭션에서 잠가 확인 중에 파일이 바뀌지 않게 한다.
+   */
+  private async useMainImage(
+    adminId: number,
+    collectionId: string,
+    tx: Prisma.TransactionClient,
+  ): Promise<string> {
+    const collection = await this.files
+      .getSavedCollection(adminId, collectionId, tx)
+      .catch((error: unknown) => {
+        // 없거나 다른 사람의 묶음은 이미지 오류로 안내한다.
+        if (error instanceof BusinessException && error.getStatus() === 404) {
+          return null;
+        }
+        throw error;
+      });
+    const [image, ...rest] = collection?.attachments ?? [];
+    if (
+      collection?.purpose !== AttachmentPurpose.MAIN_IMAGE ||
+      !image ||
+      rest.length > 0 ||
+      image.kind !== AttachmentKind.FILE ||
+      !image.contentType?.startsWith('image/')
+    ) {
+      throw new BusinessException(StockErrors.INVALID_MAIN_IMAGE);
+    }
+    await this.files.freezeSavedCollection(adminId, collectionId, tx);
+    return collectionId;
   }
 
   private toWhere(query: GetAdminStocksReqDto): Prisma.StockWhereInput {
