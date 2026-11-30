@@ -143,7 +143,7 @@
 
 | 탭 | 필드 |
 |------|------|
-| 기본 정보 | `summary`(한 줄 소개), `description`(상품 소개), `operatorName`, `officialUrl`, `logoImageUrl`, `mainImageUrl`, `isPublic` |
+| 기본 정보 | `summary`(한 줄 소개), `description`(상품 소개), `operatorName`, `officialUrl`, `logoImageUrl`, `mainImageUrl`, `mainImageAdminPath`, `isPublic` |
 | 거래 정보 | `currentPrice`, `listedShares`(총 발행량), `listingDate`(거래 시작일시), `openOrderCount`(미체결 주문 건수), `tradeStatus`, `statusNotice`(사용자 안내문) |
 | 서비스 지표 (ADM-PRD-02-02) | `metrics { mau, transactionVolume, baseDate }`. 값이 없으면 null이고 화면에는 '미등록'으로 표시합니다. |
 | 변경 이력 (ADM-PRD-02-01) | [관리자 활동 이력](admin-activity-logs.md) `GET /api/admin/activity-logs?targetType=STOCK&targetId={stockId}` |
@@ -187,8 +187,11 @@
 3. `PUT /api/files/collections/:id` `{ attachmentIds: [업로드한 ID] }`로 저장합니다.
 4. 상품 수정 요청에 `mainImageCollectionId`를 넣어 [저장]합니다. 자세한 파일 API는 [파일·외부 링크](files.md)에 있습니다.
 
+
+**관리자 화면의 대표 이미지**: 상세의 `mainImageAdminPath`가 있으면 `GET /api/admin/stocks/:stockId/main-image`를 **관리자 토큰을 붙여** 받아(blob) 보여 줍니다. 비공개 상품도 보이고, 관리자가 바꾼 이미지와 상장 신청 이미지를 모두 다룹니다. `mainImageAdminPath`가 `null`이면 외부 URL이므로 `mainImageUrl`을 그대로 씁니다.
+
 - 저장하면 `mainImageUrl`이 `/api/stocks/:stockId/main-image?v=...`로 바뀝니다. 회원 상품 상세·목록도 같은 주소를 씁니다. `v`는 이미지가 바뀔 때마다 달라집니다.
-- `GET /api/stocks/:stockId/main-image`는 로그인 없이 이미지를 내려줍니다. 상장 신청 이미지와 같이 **공개 상품만** 제공하고, 비공개 상품이면 404 `FILE_NOT_FOUND`입니다.
+- `GET /api/stocks/:stockId/main-image`(회원 화면용)는 로그인 없이 이미지를 내려줍니다. 상장 신청 이미지와 같이 **공개 상품만** 제공하고, 비공개 상품이면 404 `FILE_NOT_FOUND`입니다.
 - 상품에 연결한 묶음은 동결되어 파일을 더 올리거나 지울 수 없습니다. 다시 바꾸려면 새 묶음을 만듭니다.
 - 이미 연결된 묶음을 다시 보내면 바뀐 항목이 없는 것으로 봅니다. 활동 이력에는 "대표 이미지 수정"과 변경 전·후 주소가 남습니다.
 
