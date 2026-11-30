@@ -61,6 +61,15 @@ export class GetAdminStockResDto extends AdminStockItemResDto {
   @ApiProperty({ description: '대표 이미지' })
   mainImageUrl: string;
 
+  @ApiProperty({
+    description:
+      '서버에 저장된 대표 이미지를 관리자 토큰으로 받는 경로. 비공개 상품도 볼 수 있다. 외부 URL 이미지면 null이라 mainImageUrl을 그대로 쓴다.',
+    example: '/api/admin/stocks/18/main-image',
+    nullable: true,
+    type: String,
+  })
+  mainImageAdminPath: string | null;
+
   @ApiProperty({ description: '총 발행량 (주)', example: 100_000 })
   listedShares: number;
 
