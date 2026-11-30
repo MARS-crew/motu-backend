@@ -77,6 +77,30 @@
 | 400 `ANOMALY_INVALID_PERIOD` | 발생 기간 시작이 끝보다 늦거나 1년 초과 |
 | 400 `BAD_REQUEST` | 쿼리 값 오류 (유형·상태 값, ID 형식 등) |
 
+## 의심 계좌 주문·체결 내역 (ADM-MON-02)
+
+이상 거래 원인 회원(`userId`)의 주문과 체결 내역입니다. 회원 화면의 [내 주문 목록](orders.md#내-주문-목록)·[주문 상세](orders.md#주문-상세)와 **응답 형식이 같습니다.**
+
+| API | 설명 |
+|------|------|
+| `GET /api/admin/anomalies/:anomalyId/orders` | 주문 목록. 최근 주문순, 커서 페이지 |
+| `GET /api/admin/anomalies/:anomalyId/orders/:orderId` | 주문 하나와 그 주문의 체결 내역 `trades[]`(체결순) |
+
+| 쿼리 (목록) | 설명 |
+|------|------|
+| `status` | `ALL` 전체(**기본**) / `OPEN` 미체결(접수·일부 체결) / `DONE` 완료(전부 체결·취소) |
+| `stockId` | 상품 ID. 비우면 전체 상품. 이상 거래 상품만 보려면 상세의 `stockId`를 넣습니다. |
+| `cursor`, `size` | 이전 응답의 `nextCursor`, 한 페이지 건수(기본 20, 최대 50) |
+
+- 목록 항목은 [주문 항목](orders.md#주문-항목)과 같습니다(`orderId`, `stockName`, `side`, `price`, `qty`, `filledQty`, `avgFilledPrice`, `status`, `createDate` 등).
+- 상세의 관련 주문(`orderId`)은 목록에서 같은 `orderId`를 강조하면 됩니다. 관련 체결(`tradeId`)은 그 주문 상세의 `trades[].tradeId`와 같습니다.
+
+| 에러 | 상황 |
+|------|------|
+| 404 `ANOMALY_NOT_FOUND` | 없는 이상 거래 |
+| 404 `ORDER_NOT_FOUND` | 없는 주문이거나 원인 회원의 주문이 아님 |
+| 400 `ORDER_INVALID_CURSOR` / `BAD_REQUEST` | 커서·쿼리 값 오류 |
+
 ## 조치 (ADM-MON-02 4~6번)
 
 | 조치 | 흐름 |
