@@ -360,7 +360,7 @@ describe('AuthService', () => {
     it.each([
       ['LOCKED', 'ACCOUNT_LOCKED', 'AUTH_ACCOUNT_LOCKED'],
       ['BLOCKED', 'ACCOUNT_BLOCKED', 'AUTH_ACCOUNT_BLOCKED'],
-      ['WITHDRAWN', 'ACCOUNT_WITHDRAWN', 'AUTH_UNAUTHORIZED'],
+      ['WITHDRAWN', 'ACCOUNT_WITHDRAWN', 'AUTH_ADMIN_ACCOUNT_WITHDRAWN'],
     ])(
       '%s 관리자는 로그인을 막고 실패 사유를 남긴다',
       async (userStatus, reason, code) => {
@@ -471,6 +471,28 @@ describe('AuthService', () => {
         });
         expect(adminActivityLogs.findLatestStatusChange).not.toHaveBeenCalled();
       });
+    });
+
+    it('탈퇴 관리자는 비밀번호와 관계없이 탈퇴 안내 코드를 받는다', async () => {
+      findByLoginId.mockResolvedValue({ ...admin(), userStatus: 'WITHDRAWN' });
+
+      for (const password of ['motuuser1!', 'wrong']) {
+        await expect(
+          service.login({ loginId: 'motuuser', password }),
+        ).rejects.toMatchObject({
+          status: 403,
+          response: { code: 'AUTH_ADMIN_ACCOUNT_WITHDRAWN' },
+        });
+      }
+      expect(recordLoginFailure).not.toHaveBeenCalled();
+    });
+
+    it('탈퇴 회원은 지금처럼 인증 오류다', async () => {
+      findByLoginId.mockResolvedValue({ ...user, userStatus: 'WITHDRAWN' });
+
+      await expect(
+        service.login({ loginId: 'motuuser', password: 'motuuser1!' }),
+      ).rejects.toMatchObject({ response: { code: 'AUTH_UNAUTHORIZED' } });
     });
 
     it('회원 로그인은 관리자 접속 이력에 남기지 않는다', async () => {
