@@ -13,6 +13,9 @@ import {
   UserStatus,
 } from '../../generated/prisma/client.js';
 import { AdminActivityLogsService } from '../admin-activity-logs/admin-activity-logs.service.js';
+import type { GetOrderResDto } from '../orders/dto/res/get-order-res.dto.js';
+import type { GetOrdersResDto } from '../orders/dto/res/get-orders-res.dto.js';
+import { OrdersService } from '../orders/orders.service.js';
 import { WITHDRAWN_NICKNAME } from '../users/users.constants.js';
 import {
   ANOMALY_ACTION_LABELS,
@@ -25,6 +28,7 @@ import {
   ANOMALY_TARGET_KEYWORD,
   GetAnomaliesReqDto,
 } from './dto/req/get-anomalies-req.dto.js';
+import { GetAnomalyOrdersReqDto } from './dto/req/get-anomaly-orders-req.dto.js';
 import {
   AnomalyItemResDto,
   GetAnomaliesResDto,
@@ -72,6 +76,7 @@ export class AnomaliesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly adminActivityLogs: AdminActivityLogsService,
+    private readonly ordersService: OrdersService,
   ) {}
 
   /** 이상 거래 목록. 최신 발생순이고, 상단 건수는 같은 조건으로 센다. */
@@ -126,6 +131,24 @@ export class AnomaliesService {
       throw new BusinessException(AnomalyErrors.NOT_FOUND);
     }
     return this.toDetail(anomaly);
+  }
+
+  /** 의심 계좌(이상 거래 원인 회원)의 주문 목록. 회원 주문 목록과 같은 형식이다. */
+  async getAnomalyOrders(
+    anomalyId: number,
+    query: GetAnomalyOrdersReqDto,
+  ): Promise<GetOrdersResDto> {
+    const anomaly = await this.findAnomaly(anomalyId);
+    return this.ordersService.getOrders(anomaly.userId, query);
+  }
+
+  /** 의심 계좌 주문 하나의 상세와 체결 내역. 그 회원의 주문이 아니면 ORDER_NOT_FOUND다. */
+  async getAnomalyOrder(
+    anomalyId: number,
+    orderId: number,
+  ): Promise<GetOrderResDto> {
+    const anomaly = await this.findAnomaly(anomalyId);
+    return this.ordersService.getOrder(anomaly.userId, orderId);
   }
 
   /**
