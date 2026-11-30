@@ -33,6 +33,7 @@ import {
   AdminStockItemResDto,
   GetAdminStocksResDto,
 } from './dto/res/get-admin-stocks-res.dto.js';
+import { mainImageAdminPathOf } from './stock-images.service.js';
 import { StockVisibility } from './stocks.constants.js';
 import { StockErrors } from './stocks.errors.js';
 
@@ -138,6 +139,7 @@ export class StocksAdminService {
       officialUrl: stock.officialUrl,
       logoImageUrl: stock.logoImageUrl,
       mainImageUrl: stock.mainImageUrl,
+      mainImageAdminPath: mainImageAdminPathOf(stock.id, stock.mainImageUrl),
       listedShares: Number(stock.listedShares),
       openOrderCount,
       statusNotice: stock.statusNotice,
