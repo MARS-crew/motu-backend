@@ -110,6 +110,10 @@ export class AuthService {
       }
       await this.usersService.recordLoginFailure(user.id);
     }
+    // 탈퇴한 관리자는 정지·잠금처럼 상태 안내를 보여 준다 (ADM-AUTH-01-E01).
+    if (user.role === Role.ADMIN && user.userStatus === UserStatus.WITHDRAWN) {
+      throw new BusinessException(AuthErrors.ADMIN_ACCOUNT_WITHDRAWN);
+    }
     this.assertLoginAllowed(user);
 
     if (!(await verify(user.password, dto.password))) {
