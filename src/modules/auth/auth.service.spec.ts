@@ -6,6 +6,7 @@ import { BusinessException } from '../../common/exceptions/business.exception.js
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { MailSender } from '../../common/mail/mail-sender.js';
 import { MailErrors } from '../../common/mail/mail.errors.js';
+import { AdminActivityLogsService } from '../admin-activity-logs/admin-activity-logs.service.js';
 import { AdminLoginHistoriesService } from '../admin-login-histories/admin-login-histories.service.js';
 import { TwoFactorService } from '../two-factor/two-factor.service.js';
 import { UsersService } from '../users/users.service.js';
@@ -88,6 +89,7 @@ describe('AuthService', () => {
     recordSuccess: vi.fn(),
     recordFailure: vi.fn(),
   };
+  const adminActivityLogs = { findLatestStatusChange: vi.fn() };
   const service = new AuthService(
     prisma,
     jwtService,
@@ -97,6 +99,7 @@ describe('AuthService', () => {
     mailSender,
     twoFactorService as unknown as TwoFactorService,
     adminLoginHistories as unknown as AdminLoginHistoriesService,
+    adminActivityLogs as unknown as AdminActivityLogsService,
   );
 
   let user: Record<string, unknown>;
@@ -377,6 +380,78 @@ describe('AuthService', () => {
       },
     );
 
+    describe('정지 관리자 안내', () => {
+      const BLOCKED_DATE = new Date('2026-11-20T01:00:00.000Z');
+
+      beforeEach(() => {
+        findByLoginId.mockResolvedValue({ ...admin(), userStatus: 'BLOCKED' });
+      });
+
+      it('비밀번호가 맞으면 최근 정지 사유와 처리일을 준다', async () => {
+        adminActivityLogs.findLatestStatusChange.mockResolvedValue({
+          reason: '퇴사로 인한 계정 정지',
+          createDate: BLOCKED_DATE,
+        });
+
+        await expect(
+          service.login(
+            { loginId: 'motuuser', password: 'motuuser1!' },
+            client,
+          ),
+        ).rejects.toMatchObject({
+          status: 403,
+          response: {
+            code: 'AUTH_ACCOUNT_BLOCKED',
+            details: {
+              reason: '퇴사로 인한 계정 정지',
+              blockedDate: BLOCKED_DATE,
+            },
+          },
+        });
+        expect(adminActivityLogs.findLatestStatusChange).toHaveBeenCalledWith(
+          'ADMIN',
+          1,
+          'ADMIN_STATUS_CHANGE',
+          'BLOCKED',
+        );
+        expect(recordLoginFailure).not.toHaveBeenCalled();
+      });
+
+      it('정지 기록이 없으면 사유·처리일을 null로 준다', async () => {
+        adminActivityLogs.findLatestStatusChange.mockResolvedValue(null);
+
+        await expect(
+          service.login({ loginId: 'motuuser', password: 'motuuser1!' }),
+        ).rejects.toMatchObject({
+          response: {
+            code: 'AUTH_ACCOUNT_BLOCKED',
+            details: { reason: null, blockedDate: null },
+          },
+        });
+      });
+
+      it('비밀번호가 틀리면 사유 없이 정지 코드만 주고 실패 횟수도 세지 않는다', async () => {
+        await expect(
+          service.login({ loginId: 'motuuser', password: 'wrong' }),
+        ).rejects.toMatchObject({
+          response: { code: 'AUTH_ACCOUNT_BLOCKED', details: undefined },
+        });
+        expect(adminActivityLogs.findLatestStatusChange).not.toHaveBeenCalled();
+        expect(recordLoginFailure).not.toHaveBeenCalled();
+      });
+
+      it('정지 회원은 비밀번호가 맞아도 사유를 주지 않는다', async () => {
+        findByLoginId.mockResolvedValue({ ...user, userStatus: 'BLOCKED' });
+
+        await expect(
+          service.login({ loginId: 'motuuser', password: 'motuuser1!' }),
+        ).rejects.toMatchObject({
+          response: { code: 'AUTH_ACCOUNT_BLOCKED', details: undefined },
+        });
+        expect(adminActivityLogs.findLatestStatusChange).not.toHaveBeenCalled();
+      });
+    });
+
     it('회원 로그인은 관리자 접속 이력에 남기지 않는다', async () => {
       recordLoginFailure.mockResolvedValue({ failCount: 1, locked: false });
 
@@ -416,6 +491,7 @@ describe('AuthService', () => {
       mailSender,
       twoFactorService as unknown as TwoFactorService,
       adminLoginHistories as unknown as AdminLoginHistoriesService,
+      adminActivityLogs as unknown as AdminActivityLogsService,
     );
     const DEVICE_ID = '3f2b8c1e-6a4d-4e2f-9b7a-1c5d8e9f0a12';
     const login = () =>
