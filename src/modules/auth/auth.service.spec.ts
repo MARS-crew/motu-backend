@@ -384,7 +384,12 @@ describe('AuthService', () => {
       const BLOCKED_DATE = new Date('2026-11-20T01:00:00.000Z');
 
       beforeEach(() => {
-        findByLoginId.mockResolvedValue({ ...admin(), userStatus: 'BLOCKED' });
+        findByLoginId.mockResolvedValue({
+          ...admin(),
+          userStatus: 'BLOCKED',
+          loginFailCount: 0,
+        });
+        recordLoginFailure.mockResolvedValue({ failCount: 1, locked: false });
       });
 
       it('비밀번호가 맞으면 최근 정지 사유와 처리일을 준다', async () => {
@@ -430,9 +435,25 @@ describe('AuthService', () => {
         });
       });
 
-      it('비밀번호가 틀리면 사유 없이 정지 코드만 주고 실패 횟수도 세지 않는다', async () => {
+      it('비밀번호가 틀리면 사유 없이 정지 코드만 주고 실패 횟수를 센다', async () => {
         await expect(
           service.login({ loginId: 'motuuser', password: 'wrong' }),
+        ).rejects.toMatchObject({
+          response: { code: 'AUTH_ACCOUNT_BLOCKED', details: undefined },
+        });
+        expect(adminActivityLogs.findLatestStatusChange).not.toHaveBeenCalled();
+        expect(recordLoginFailure).toHaveBeenCalledWith(1);
+      });
+
+      it('실패 횟수가 다 차면 맞는 비밀번호여도 사유를 주지 않는다', async () => {
+        findByLoginId.mockResolvedValue({
+          ...admin(),
+          userStatus: 'BLOCKED',
+          loginFailCount: 5,
+        });
+
+        await expect(
+          service.login({ loginId: 'motuuser', password: 'motuuser1!' }),
         ).rejects.toMatchObject({
           response: { code: 'AUTH_ACCOUNT_BLOCKED', details: undefined },
         });
