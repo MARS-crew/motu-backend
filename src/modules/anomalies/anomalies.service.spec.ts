@@ -8,6 +8,8 @@ import {
   UserStatus,
 } from '../../generated/prisma/client.js';
 import { AdminActivityLogsService } from '../admin-activity-logs/admin-activity-logs.service.js';
+import { OrderListStatus } from '../orders/orders.constants.js';
+import { OrdersService } from '../orders/orders.service.js';
 import { AnomaliesService } from './anomalies.service.js';
 import { GetAnomaliesReqDto } from './dto/req/get-anomalies-req.dto.js';
 
@@ -28,9 +30,11 @@ describe('AnomaliesService', () => {
     ),
   } as unknown as PrismaService;
   const adminActivityLogs = { record: vi.fn() };
+  const ordersService = { getOrders: vi.fn(), getOrder: vi.fn() };
   const service = new AnomaliesService(
     prisma,
     adminActivityLogs as unknown as AdminActivityLogsService,
+    ordersService as unknown as OrdersService,
   );
 
   const DETECTED = new Date('2026-09-03T10:42:00.000Z');
@@ -233,6 +237,59 @@ describe('AnomaliesService', () => {
       await expect(service.getAnomaly(999)).rejects.toMatchObject({
         response: { code: 'ANOMALY_NOT_FOUND' },
       });
+    });
+  });
+
+  describe('getAnomalyOrders', () => {
+    it('원인 회원의 주문 목록을 회원 주문 목록과 같은 조건으로 조회한다', async () => {
+      const page = { items: [], nextCursor: null };
+      ordersService.getOrders.mockResolvedValue(page);
+      const query = {
+        status: OrderListStatus.ALL,
+        stockId: 1,
+        cursor: undefined,
+        size: 20,
+      };
+
+      await expect(service.getAnomalyOrders(7, query)).resolves.toBe(page);
+      expect(ordersService.getOrders).toHaveBeenCalledWith(
+        anomalyOf().userId,
+        query,
+      );
+    });
+
+    it('이상 거래가 없으면 ANOMALY_NOT_FOUND', async () => {
+      anomaly.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.getAnomalyOrders(7, {
+          status: OrderListStatus.ALL,
+          size: 20,
+        }),
+      ).rejects.toMatchObject({ response: { code: 'ANOMALY_NOT_FOUND' } });
+      expect(ordersService.getOrders).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getAnomalyOrder', () => {
+    it('원인 회원의 주문만 조회한다', async () => {
+      const order = { orderId: 9031842, trades: [] };
+      ordersService.getOrder.mockResolvedValue(order);
+
+      await expect(service.getAnomalyOrder(7, 9031842)).resolves.toBe(order);
+      expect(ordersService.getOrder).toHaveBeenCalledWith(
+        anomalyOf().userId,
+        9031842,
+      );
+    });
+
+    it('이상 거래가 없으면 ANOMALY_NOT_FOUND', async () => {
+      anomaly.findUnique.mockResolvedValue(null);
+
+      await expect(service.getAnomalyOrder(7, 1)).rejects.toMatchObject({
+        response: { code: 'ANOMALY_NOT_FOUND' },
+      });
+      expect(ordersService.getOrder).not.toHaveBeenCalled();
     });
   });
 
