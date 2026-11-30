@@ -26,8 +26,11 @@ import { AdminReasonReqDto } from '../../common/dto/admin-reason-req.dto.js';
 import { ParseIdPipe } from '../../common/pipes/parse-id.pipe.js';
 import { clientInfo } from '../../common/utils/client-info.js';
 import { Role } from '../../generated/prisma/client.js';
+import { GetOrderResDto } from '../orders/dto/res/get-order-res.dto.js';
+import { GetOrdersResDto } from '../orders/dto/res/get-orders-res.dto.js';
 import { AnomaliesService } from './anomalies.service.js';
 import { GetAnomaliesReqDto } from './dto/req/get-anomalies-req.dto.js';
+import { GetAnomalyOrdersReqDto } from './dto/req/get-anomaly-orders-req.dto.js';
 import { ReviewAnomalyReqDto } from './dto/req/review-anomaly-req.dto.js';
 import { GetAnomaliesResDto } from './dto/res/get-anomalies-res.dto.js';
 import { GetAnomalyResDto } from './dto/res/get-anomaly-res.dto.js';
@@ -65,6 +68,39 @@ export class AnomaliesController {
     @Param('anomalyId', ParseIdPipe) anomalyId: number,
   ): Promise<GetAnomalyResDto> {
     return this.anomaliesService.getAnomaly(anomalyId);
+  }
+
+  @Get(':anomalyId/orders')
+  @ApiOperation({
+    summary: '의심 계좌 주문 목록 (ADM-MON-02)',
+    description:
+      '이상 거래 원인 회원의 주문을 최근 주문순으로 준다. 회원 주문 목록(GET /api/orders)과 같은 형식이고 기본은 전체(ALL)다. 체결 내역은 주문 상세에서 본다.',
+  })
+  @ApiOkResponse({ type: GetOrdersResDto })
+  @ApiBadRequestResponse({ description: 'BAD_REQUEST / ORDER_INVALID_CURSOR' })
+  @ApiNotFoundResponse({ description: 'ANOMALY_NOT_FOUND' })
+  getAnomalyOrders(
+    @Param('anomalyId', ParseIdPipe) anomalyId: number,
+    @Query() query: GetAnomalyOrdersReqDto,
+  ): Promise<GetOrdersResDto> {
+    return this.anomaliesService.getAnomalyOrders(anomalyId, query);
+  }
+
+  @Get(':anomalyId/orders/:orderId')
+  @ApiOperation({
+    summary: '의심 계좌 주문 상세·체결 내역 (ADM-MON-02)',
+    description:
+      '원인 회원의 주문 하나와 그 주문의 체결 내역(체결순). 회원 주문 상세(GET /api/orders/:orderId)와 같은 형식이다.',
+  })
+  @ApiOkResponse({ type: GetOrderResDto })
+  @ApiNotFoundResponse({
+    description: 'ANOMALY_NOT_FOUND / ORDER_NOT_FOUND (그 회원의 주문이 아님)',
+  })
+  getAnomalyOrder(
+    @Param('anomalyId', ParseIdPipe) anomalyId: number,
+    @Param('orderId', ParseIdPipe) orderId: number,
+  ): Promise<GetOrderResDto> {
+    return this.anomaliesService.getAnomalyOrder(anomalyId, orderId);
   }
 
   @Post(':anomalyId/review')
