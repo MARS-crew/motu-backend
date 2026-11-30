@@ -33,6 +33,11 @@ export const StockErrors = {
     message: '변경된 내용이 없습니다.',
     status: HttpStatus.BAD_REQUEST,
   },
+  INVALID_MAIN_IMAGE: {
+    code: 'STOCK_INVALID_MAIN_IMAGE',
+    message: '저장 완료된 대표 이미지 1개를 선택해 주세요.',
+    status: HttpStatus.BAD_REQUEST,
+  },
   INVALID_CURSOR: {
     code: 'STOCK_INVALID_CURSOR',
     message: '목록을 처음부터 다시 불러와 주세요.',
