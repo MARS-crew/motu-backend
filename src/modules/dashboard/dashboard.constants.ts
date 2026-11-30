@@ -68,3 +68,16 @@ export enum TradeTrendUnit {
 export const CUSTOM_HOURLY_MAX_DAYS = 1;
 /** 직접 설정에서 일별로 보여주는 최대 일수. 넘으면 월별이다. */
 export const CUSTOM_DAILY_MAX_DAYS = 31;
+
+/** 서비스 주요 지표 집계 단위 (ADM-MON-03) */
+export enum ServiceMetricsUnit {
+  /** 일별 */
+  DAY = 'DAY',
+  /** 주별 (월요일 시작) */
+  WEEK = 'WEEK',
+  /** 월별 */
+  MONTH = 'MONTH',
+}
+
+/** 서비스 주요 지표 최대 조회 일수 (시작·종료일 포함) */
+export const SERVICE_METRICS_MAX_DAYS = 365;
