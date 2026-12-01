@@ -49,7 +49,7 @@ const FIXED_UNITS: Partial<
 };
 
 /** 구간 합계 */
-interface Totals {
+export interface Totals {
   volume: bigint;
   tradeAmount: bigint;
 }
@@ -307,12 +307,9 @@ export class DashboardService {
 
   /**
    * 날짜별(한국 시간 00시) 거래량·거래대금. 일별 통계를 먼저 읽고, 행이 없는 날만 일봉 합계로 채운다.
-   * 돌려주는 Map은 start부터 하루씩 모든 날을 담는다.
+   * 돌려주는 Map은 start부터 하루씩 모든 날을 담는다. 서비스 주요 지표도 이 값을 쓴다.
    */
-  private async dailyTotals(
-    start: Date,
-    end: Date,
-  ): Promise<Map<number, Totals>> {
+  async dailyTotals(start: Date, end: Date): Promise<Map<number, Totals>> {
     const stats = await this.prisma.dailyStat.findMany({
       where: { statDate: { gte: toStatDate(start), lt: toStatDate(end) } },
       select: { statDate: true, tradeVolume: true, tradeAmount: true },
