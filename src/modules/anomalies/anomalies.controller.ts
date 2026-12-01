@@ -23,7 +23,10 @@ import type { AuthUser } from '../../common/auth/auth-user.type.js';
 import { CurrentUser } from '../../common/auth/current-user.decorator.js';
 import { Roles } from '../../common/auth/roles.decorator.js';
 import { AdminReasonReqDto } from '../../common/dto/admin-reason-req.dto.js';
-import { ParseIdPipe } from '../../common/pipes/parse-id.pipe.js';
+import {
+  ParseBigIdPipe,
+  ParseIdPipe,
+} from '../../common/pipes/parse-id.pipe.js';
 import { clientInfo } from '../../common/utils/client-info.js';
 import { Role } from '../../generated/prisma/client.js';
 import { GetOrderResDto } from '../orders/dto/res/get-order-res.dto.js';
@@ -98,7 +101,7 @@ export class AnomaliesController {
   })
   getAnomalyOrder(
     @Param('anomalyId', ParseIdPipe) anomalyId: number,
-    @Param('orderId', ParseIdPipe) orderId: number,
+    @Param('orderId', ParseBigIdPipe) orderId: number,
   ): Promise<GetOrderResDto> {
     return this.anomaliesService.getAnomalyOrder(anomalyId, orderId);
   }
