@@ -1,4 +1,13 @@
-import { Body, Controller, Param, Patch, Post, Req } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -23,8 +32,11 @@ import { AllowPasswordChangeRequired } from './allow-password-change-required.de
 import { ChangeAdminPasswordReqDto } from './dto/req/change-admin-password-req.dto.js';
 import { ChangeAdminStatusReqDto } from './dto/req/change-admin-status-req.dto.js';
 import { CreateAdminAccountReqDto } from './dto/req/create-admin-account-req.dto.js';
+import { GetAdminAccountsReqDto } from './dto/req/get-admin-accounts-req.dto.js';
 import { ChangeAdminStatusResDto } from './dto/res/change-admin-status-res.dto.js';
 import { CreateAdminAccountResDto } from './dto/res/create-admin-account-res.dto.js';
+import { GetAdminAccountResDto } from './dto/res/get-admin-account-res.dto.js';
+import { GetAdminAccountsResDto } from './dto/res/get-admin-accounts-res.dto.js';
 
 @ApiTags('Admin - Admin Accounts')
 @ApiBearerAuth()
@@ -32,6 +44,36 @@ import { CreateAdminAccountResDto } from './dto/res/create-admin-account-res.dto
 @Controller('admin/admin-accounts')
 export class AdminAccountsController {
   constructor(private readonly adminAccountsService: AdminAccountsService) {}
+
+  @Get()
+  @ApiOperation({
+    summary: '관리자 계정 목록 (ADM-ACC-01)',
+    description:
+      '최근 생성순. keyword는 아이디·관리자명·이메일에서 일부 일치로 찾는다(대소문자 무시). status로 계정 상태를 거른다.',
+  })
+  @ApiOkResponse({ type: GetAdminAccountsResDto })
+  @ApiBadRequestResponse({ description: 'BAD_REQUEST' })
+  @ApiForbiddenResponse({ description: 'ADMIN_PASSWORD_CHANGE_REQUIRED' })
+  getAccounts(
+    @Query() query: GetAdminAccountsReqDto,
+  ): Promise<GetAdminAccountsResDto> {
+    return this.adminAccountsService.getAccounts(query);
+  }
+
+  @Get(':userId')
+  @ApiOperation({
+    summary: '관리자 계정 상세 (ADM-ACC-01 하단 패널)',
+    description:
+      '목록 항목에 임시 비밀번호 상태와, 정지 계정이면 가장 최근 정지 사유·처리일을 더해 준다.',
+  })
+  @ApiOkResponse({ type: GetAdminAccountResDto })
+  @ApiNotFoundResponse({ description: 'ADMIN_ACCOUNT_NOT_FOUND' })
+  @ApiForbiddenResponse({ description: 'ADMIN_PASSWORD_CHANGE_REQUIRED' })
+  getAccount(
+    @Param('userId', ParseIdPipe) userId: number,
+  ): Promise<GetAdminAccountResDto> {
+    return this.adminAccountsService.getAccount(userId);
+  }
 
   @Post()
   @ApiOperation({
