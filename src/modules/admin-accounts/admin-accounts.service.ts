@@ -31,6 +31,7 @@ import {
   AdminAccountItemResDto,
   GetAdminAccountsResDto,
 } from './dto/res/get-admin-accounts-res.dto.js';
+import { escapeLike } from '../../common/utils/like-pattern.js';
 
 const LOWER = 'abcdefghijkmnpqrstuvwxyz';
 const UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -76,7 +77,10 @@ export class AdminAccountsService {
     query: GetAdminAccountsReqDto,
   ): Promise<GetAdminAccountsResDto> {
     const keyword = query.keyword
-      ? { contains: query.keyword, mode: Prisma.QueryMode.insensitive }
+      ? {
+          contains: escapeLike(query.keyword),
+          mode: Prisma.QueryMode.insensitive,
+        }
       : undefined;
     const where: Prisma.UserWhereInput = {
       role: Role.ADMIN,
