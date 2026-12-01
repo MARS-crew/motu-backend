@@ -22,6 +22,7 @@ import {
 } from './dto/res/admin-notice-res.dto.js';
 import { MAX_PINNED_NOTICES } from './notices.constants.js';
 import { NoticeErrors as Errors } from './notices.errors.js';
+import { escapeLike } from '../../common/utils/like-pattern.js';
 
 type NoticeFields = Pick<
   Notice,
@@ -80,7 +81,7 @@ export class NoticesAdminService {
 
     const filters: Prisma.NoticeWhereInput[] = [this.statusWhere(status, now)];
     if (keyword) {
-      const title = keyword.replace(/[\\%_]/g, '\\$&');
+      const title = escapeLike(keyword);
       const id = /^\d+$/.test(keyword) ? Number(keyword) : 0;
       filters.push({
         OR: [
