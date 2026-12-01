@@ -19,6 +19,7 @@ import {
   StockSort,
 } from './stocks.constants.js';
 import { StockErrors } from './stocks.errors.js';
+import { escapeLike } from '../../common/utils/like-pattern.js';
 
 type StockWithSector = Stock & { sector: Sector };
 
@@ -102,11 +103,12 @@ export class StocksService {
     query: { keyword: string; cursor?: string; size: number },
   ): Promise<GetStocksResDto> {
     const { keyword } = query;
+    const pattern = escapeLike(keyword);
     const { items, summaries, nextCursor } = await this.findPage({
       where: {
         OR: [
-          { name: { contains: keyword, mode: 'insensitive' } },
-          { sector: { name: { contains: keyword, mode: 'insensitive' } } },
+          { name: { contains: pattern, mode: 'insensitive' } },
+          { sector: { name: { contains: pattern, mode: 'insensitive' } } },
         ],
       },
       sort: StockSort.TRADE_AMOUNT,

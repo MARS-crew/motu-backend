@@ -36,6 +36,7 @@ import {
 import { mainImageAdminPathOf } from './stock-images.service.js';
 import { StockVisibility } from './stocks.constants.js';
 import { StockErrors } from './stocks.errors.js';
+import { escapeLike } from '../../common/utils/like-pattern.js';
 
 type StockWithSector = Stock & { sector: Sector };
 
@@ -484,8 +485,18 @@ export class StocksAdminService {
         : undefined,
       OR: query.keyword
         ? [
-            { name: { contains: query.keyword, mode: 'insensitive' } },
-            { stockCode: { contains: query.keyword, mode: 'insensitive' } },
+            {
+              name: {
+                contains: escapeLike(query.keyword),
+                mode: 'insensitive',
+              },
+            },
+            {
+              stockCode: {
+                contains: escapeLike(query.keyword),
+                mode: 'insensitive',
+              },
+            },
             ...(idMatch ? [{ id: Number(idMatch[1]) }] : []),
           ]
         : undefined,

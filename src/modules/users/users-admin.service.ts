@@ -24,6 +24,7 @@ import {
 } from './dto/res/get-admin-users-res.dto.js';
 import { WITHDRAWN_NICKNAME } from './users.constants.js';
 import { UserErrors } from './users.errors.js';
+import { escapeLike } from '../../common/utils/like-pattern.js';
 
 const STATUS_LABELS: Record<UserStatus, string> = {
   [UserStatus.ACTIVE]: '정상',
@@ -52,8 +53,12 @@ export class UsersAdminService {
   async getUsers(query: GetAdminUsersReqDto): Promise<GetAdminUsersResDto> {
     const where: Prisma.UserWhereInput = {
       role: Role.USER,
-      loginId: query.loginId ? { contains: query.loginId } : undefined,
-      nickname: query.nickname ? { contains: query.nickname } : undefined,
+      loginId: query.loginId
+        ? { contains: escapeLike(query.loginId) }
+        : undefined,
+      nickname: query.nickname
+        ? { contains: escapeLike(query.nickname) }
+        : undefined,
       userStatus: query.status,
     };
     const [users, totalCount] = await this.prisma.$transaction([

@@ -35,6 +35,7 @@ import {
   INQUIRY_STATUS_LABELS,
 } from './inquiries-admin.constants.js';
 import { InquiryAdminErrors as Errors } from './inquiries-admin.errors.js';
+import { escapeLike } from '../../common/utils/like-pattern.js';
 
 export interface InquiryAdminActor {
   adminId: number;
@@ -76,7 +77,7 @@ export class InquiriesAdminService {
       ...(query.keyword
         ? {
             inquiryCode: {
-              contains: query.keyword.replace(/[\\%_]/g, '\\$&'),
+              contains: escapeLike(query.keyword),
               mode: 'insensitive',
             },
           }

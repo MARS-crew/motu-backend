@@ -8,7 +8,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Roles } from '../../common/auth/roles.decorator.js';
-import { ParseIdPipe } from '../../common/pipes/parse-id.pipe.js';
+import { ParseBigIdPipe } from '../../common/pipes/parse-id.pipe.js';
 import { Role } from '../../generated/prisma/client.js';
 import { AdminActivityLogsService } from './admin-activity-logs.service.js';
 import { GetAdminActivityLogsReqDto } from './dto/req/get-admin-activity-logs-req.dto.js';
@@ -49,7 +49,7 @@ export class AdminActivityLogsController {
   @ApiOkResponse({ type: GetAdminActivityLogResDto })
   @ApiNotFoundResponse({ description: 'ADMIN_ACTIVITY_LOG_NOT_FOUND' })
   getLog(
-    @Param('activityLogId', ParseIdPipe) activityLogId: number,
+    @Param('activityLogId', ParseBigIdPipe) activityLogId: number,
   ): Promise<GetAdminActivityLogResDto> {
     return this.adminActivityLogsService.getLog(activityLogId);
   }

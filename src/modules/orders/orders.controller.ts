@@ -21,7 +21,7 @@ import {
 import type { AuthUser } from '../../common/auth/auth-user.type.js';
 import { CurrentUser } from '../../common/auth/current-user.decorator.js';
 import { Public } from '../../common/auth/public.decorator.js';
-import { ParseIdPipe } from '../../common/pipes/parse-id.pipe.js';
+import { ParseBigIdPipe } from '../../common/pipes/parse-id.pipe.js';
 import { CreateOrderReqDto } from './dto/req/create-order-req.dto.js';
 import { GetOrderAvailableReqDto } from './dto/req/get-order-available-req.dto.js';
 import { GetOrderBookReqDto } from './dto/req/get-order-book-req.dto.js';
@@ -76,7 +76,7 @@ export class OrdersController {
   @ApiConflictResponse({ description: 'ORDER_NOT_CANCELABLE' })
   cancelOrder(
     @CurrentUser() user: AuthUser,
-    @Param('orderId', ParseIdPipe) orderId: number,
+    @Param('orderId', ParseBigIdPipe) orderId: number,
   ): Promise<OrderResDto> {
     return this.ordersService.cancelOrder(user.userId, orderId);
   }
@@ -137,7 +137,7 @@ export class OrdersController {
   @ApiNotFoundResponse({ description: 'ORDER_NOT_FOUND' })
   getOrder(
     @CurrentUser() user: AuthUser,
-    @Param('orderId', ParseIdPipe) orderId: number,
+    @Param('orderId', ParseBigIdPipe) orderId: number,
   ): Promise<GetOrderResDto> {
     return this.ordersService.getOrder(user.userId, orderId);
   }
