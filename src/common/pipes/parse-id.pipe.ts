@@ -23,11 +23,16 @@ export class ParseIdPipe extends ParseIntPipe {
   }
 
   override async transform(
-    value: string,
+    value: unknown,
     metadata: ArgumentMetadata,
   ): Promise<number> {
     const id = await super.transform(value, metadata);
-    if (!Number.isSafeInteger(id) || id > this.max || id < -this.max - 1) {
+    if (
+      typeof id !== 'number' ||
+      !Number.isSafeInteger(id) ||
+      id > this.max ||
+      id < -this.max - 1
+    ) {
       throw new BadRequestException(INVALID_REQUEST_MESSAGE);
     }
     return id;
