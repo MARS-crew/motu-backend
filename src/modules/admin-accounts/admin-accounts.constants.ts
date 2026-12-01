@@ -5,6 +5,10 @@ export const ADMIN_NAME_MAX_LENGTH = 20;
 /** 담당 업무 최대 길이 */
 export const ADMIN_DUTY_MAX_LENGTH = 50;
 
+/** 관리자 계정 목록 기본·최대 페이지 크기 */
+export const ADMIN_ACCOUNT_PAGE_SIZE = 10;
+export const ADMIN_ACCOUNT_MAX_PAGE_SIZE = 50;
+
 /** 임시 비밀번호 길이. 회원 비밀번호 규칙(8~20자, 영문·숫자·특수문자)을 따른다. */
 export const TEMPORARY_PASSWORD_LENGTH = 12;
 

@@ -20,11 +20,14 @@ import {
   generateTemporaryPassword,
 } from './admin-accounts.service.js';
 import { CreateAdminAccountReqDto } from './dto/req/create-admin-account-req.dto.js';
+import { GetAdminAccountsReqDto } from './dto/req/get-admin-accounts-req.dto.js';
 
 describe('AdminAccountsService', () => {
   const user = {
     findUnique: vi.fn(),
     findFirst: vi.fn(),
+    findMany: vi.fn(),
+    count: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
     updateMany: vi.fn(),
@@ -39,12 +42,17 @@ describe('AdminAccountsService', () => {
   };
   const prisma = {
     user,
-    $transaction: vi.fn((fn: (client: typeof tx) => Promise<unknown>) =>
-      fn(tx),
+    $transaction: vi.fn((arg: unknown) =>
+      typeof arg === 'function'
+        ? (arg as (client: typeof tx) => Promise<unknown>)(tx)
+        : Promise.all(arg as Promise<unknown>[]),
     ),
   };
   const mailSender = { send: vi.fn() };
-  const adminActivityLogs = { record: vi.fn() };
+  const adminActivityLogs = {
+    record: vi.fn(),
+    findLatestStatusChange: vi.fn(),
+  };
   const service = new AdminAccountsService(
     prisma as unknown as PrismaService,
     mailSender as unknown as MailSender,
@@ -398,5 +406,155 @@ describe('AdminAccountsService', () => {
       expect(password).toMatch(/[a-z]/);
       expect(password).toMatch(/[A-Z]/);
     }
+  });
+
+  describe('관리자 계정 목록·상세', () => {
+    const LAST_LOGIN = new Date('2026-11-29T13:18:00.000Z');
+    const adminOf = (overrides: Record<string, unknown> = {}) => ({
+      id: 4,
+      loginId: 'admin04',
+      nickname: null,
+      email: 'admin04@motu.app',
+      userStatus: UserStatus.ACTIVE,
+      createDate: CREATED,
+      lastLoginDate: LAST_LOGIN,
+      adminProfile: {
+        name: '최운영',
+        duty: '상장 심사',
+        passwordChangeRequired: false,
+      },
+      ...overrides,
+    });
+    const queryOf = (overrides: Partial<GetAdminAccountsReqDto> = {}) =>
+      Object.assign(new GetAdminAccountsReqDto(), overrides);
+
+    it('검색어로 아이디·관리자명·이메일·닉네임을 찾고 최근 생성순으로 준다', async () => {
+      user.findMany.mockResolvedValue([adminOf()]);
+      user.count.mockResolvedValue(1);
+
+      await expect(
+        service.getAccounts(
+          queryOf({ keyword: 'Admin', status: UserStatus.ACTIVE }),
+        ),
+      ).resolves.toEqual({
+        items: [
+          {
+            userId: 4,
+            loginId: 'admin04',
+            name: '최운영',
+            email: 'admin04@motu.app',
+            userStatus: UserStatus.ACTIVE,
+            duty: '상장 심사',
+            createDate: CREATED,
+            lastLoginDate: LAST_LOGIN,
+          },
+        ],
+        page: 1,
+        size: 10,
+        totalCount: 1,
+      });
+      const keyword = { contains: 'Admin', mode: 'insensitive' };
+      expect(user.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            role: Role.ADMIN,
+            userStatus: UserStatus.ACTIVE,
+            OR: [
+              { loginId: keyword },
+              { email: keyword },
+              { nickname: keyword },
+              { adminProfile: { name: keyword } },
+            ],
+          },
+          orderBy: [{ createDate: 'desc' }, { id: 'desc' }],
+          skip: 0,
+          take: 10,
+        }),
+      );
+    });
+
+    it('검색어가 없으면 관리자 전체를 페이지로 나눈다', async () => {
+      user.findMany.mockResolvedValue([]);
+      user.count.mockResolvedValue(0);
+
+      await service.getAccounts(queryOf({ page: 3, size: 5 }));
+
+      expect(user.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { role: Role.ADMIN, userStatus: undefined },
+          skip: 10,
+          take: 5,
+        }),
+      );
+    });
+
+    it('관리자명이 없는 seed 관리자는 닉네임이나 아이디로 표시한다', async () => {
+      user.findMany.mockResolvedValue([
+        adminOf({ adminProfile: null, nickname: '모투관리자' }),
+        adminOf({ id: 5, loginId: 'motuadmin', adminProfile: null }),
+      ]);
+      user.count.mockResolvedValue(2);
+
+      const result = await service.getAccounts(queryOf());
+
+      expect(result.items.map(({ name, duty }) => [name, duty])).toEqual([
+        ['모투관리자', null],
+        ['motuadmin', null],
+      ]);
+    });
+
+    it('상세는 임시 비밀번호 상태를 주고, 정상 계정은 정지 정보를 찾지 않는다', async () => {
+      user.findFirst.mockResolvedValue(
+        adminOf({
+          adminProfile: {
+            name: '최운영',
+            duty: null,
+            passwordChangeRequired: true,
+          },
+        }),
+      );
+
+      await expect(service.getAccount(4)).resolves.toMatchObject({
+        userId: 4,
+        passwordChangeRequired: true,
+        blockedReason: null,
+        blockedDate: null,
+      });
+      expect(user.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 4, role: Role.ADMIN } }),
+      );
+      expect(adminActivityLogs.findLatestStatusChange).not.toHaveBeenCalled();
+    });
+
+    it('정지 계정 상세는 가장 최근 정지 사유·처리일을 준다', async () => {
+      const BLOCKED = new Date('2026-11-20T01:00:00.000Z');
+      user.findFirst.mockResolvedValue(
+        adminOf({ userStatus: UserStatus.BLOCKED, adminProfile: null }),
+      );
+      adminActivityLogs.findLatestStatusChange.mockResolvedValue({
+        reason: '내부 권한 회수',
+        createDate: BLOCKED,
+      });
+
+      await expect(service.getAccount(4)).resolves.toMatchObject({
+        passwordChangeRequired: false,
+        blockedReason: '내부 권한 회수',
+        blockedDate: BLOCKED,
+      });
+      expect(adminActivityLogs.findLatestStatusChange).toHaveBeenCalledWith(
+        AdminActivityTarget.ADMIN,
+        4,
+        AdminActivityAction.ADMIN_STATUS_CHANGE,
+        UserStatus.BLOCKED,
+      );
+    });
+
+    it('관리자가 아니거나 없으면 ADMIN_ACCOUNT_NOT_FOUND', async () => {
+      user.findFirst.mockResolvedValue(null);
+
+      await expect(service.getAccount(99)).rejects.toMatchObject({
+        response: { code: 'ADMIN_ACCOUNT_NOT_FOUND' },
+      });
+    });
   });
 });

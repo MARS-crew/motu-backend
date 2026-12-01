@@ -4,6 +4,7 @@ import { randomInt } from 'node:crypto';
 import { BusinessException } from '../../common/exceptions/business.exception.js';
 import { MailSender } from '../../common/mail/mail-sender.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { adminDisplayName } from '../../common/utils/admin-display-name.js';
 import { ClientInfo } from '../../common/utils/client-info.js';
 import {
   AdminActivityAction,
@@ -22,8 +23,14 @@ import {
 } from './admin-accounts.constants.js';
 import { AdminAccountErrors } from './admin-accounts.errors.js';
 import { CreateAdminAccountReqDto } from './dto/req/create-admin-account-req.dto.js';
+import { GetAdminAccountsReqDto } from './dto/req/get-admin-accounts-req.dto.js';
 import { ChangeAdminStatusResDto } from './dto/res/change-admin-status-res.dto.js';
 import { CreateAdminAccountResDto } from './dto/res/create-admin-account-res.dto.js';
+import { GetAdminAccountResDto } from './dto/res/get-admin-account-res.dto.js';
+import {
+  AdminAccountItemResDto,
+  GetAdminAccountsResDto,
+} from './dto/res/get-admin-accounts-res.dto.js';
 
 const LOWER = 'abcdefghijkmnpqrstuvwxyz';
 const UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -35,6 +42,15 @@ export interface AdminActor {
   adminId: number;
   client?: ClientInfo;
 }
+
+const accountInclude = {
+  adminProfile: {
+    select: { name: true, duty: true, passwordChangeRequired: true },
+  },
+} satisfies Prisma.UserInclude;
+type AdminAccountRow = Prisma.UserGetPayload<{
+  include: typeof accountInclude;
+}>;
 
 /** SELECT ... FOR UPDATE로 잠근 관리자 행 */
 interface LockedAdminRow {
@@ -51,6 +67,75 @@ export class AdminAccountsService {
     private readonly mailSender: MailSender,
     private readonly adminActivityLogs: AdminActivityLogsService,
   ) {}
+
+  /**
+   * 관리자 계정 목록 (ADM-ACC-01). 최근 생성순이다.
+   * 검색어는 아이디·관리자명·이메일에서 찾고, 관리자명이 없는 seed 관리자는 닉네임에서도 찾는다.
+   */
+  async getAccounts(
+    query: GetAdminAccountsReqDto,
+  ): Promise<GetAdminAccountsResDto> {
+    const keyword = query.keyword
+      ? { contains: query.keyword, mode: Prisma.QueryMode.insensitive }
+      : undefined;
+    const where: Prisma.UserWhereInput = {
+      role: Role.ADMIN,
+      userStatus: query.status,
+      ...(keyword && {
+        OR: [
+          { loginId: keyword },
+          { email: keyword },
+          { nickname: keyword },
+          { adminProfile: { name: keyword } },
+        ],
+      }),
+    };
+    const [admins, totalCount] = await this.prisma.$transaction([
+      this.prisma.user.findMany({
+        where,
+        include: accountInclude,
+        orderBy: [{ createDate: 'desc' }, { id: 'desc' }],
+        skip: (query.page - 1) * query.size,
+        take: query.size,
+      }),
+      this.prisma.user.count({ where }),
+    ]);
+
+    return {
+      items: admins.map((admin) => this.toItem(admin)),
+      page: query.page,
+      size: query.size,
+      totalCount,
+    };
+  }
+
+  /** 관리자 계정 상세. 정지 계정이면 가장 최근 정지 사유·처리일을 함께 내려준다. */
+  async getAccount(userId: number): Promise<GetAdminAccountResDto> {
+    const admin = await this.prisma.user.findFirst({
+      where: { id: userId, role: Role.ADMIN },
+      include: accountInclude,
+    });
+    if (!admin) {
+      throw new BusinessException(AdminAccountErrors.NOT_FOUND);
+    }
+    const blocked =
+      admin.userStatus === UserStatus.BLOCKED
+        ? await this.adminActivityLogs.findLatestStatusChange(
+            AdminActivityTarget.ADMIN,
+            admin.id,
+            AdminActivityAction.ADMIN_STATUS_CHANGE,
+            UserStatus.BLOCKED,
+          )
+        : null;
+
+    return Object.assign(this.toItem(admin), {
+      // 관리자 계정 생성 API로 만들지 않은 seed 관리자는 임시 비밀번호 상태가 아니다.
+      passwordChangeRequired:
+        admin.adminProfile?.passwordChangeRequired ?? false,
+      blockedReason: blocked?.reason ?? null,
+      blockedDate: blocked?.createDate ?? null,
+    });
+  }
 
   /**
    * 관리자 계정을 만들고 임시 비밀번호를 등록 이메일로 보낸다. 메일을 보내지 못하면 계정도 만들지 않는다.
@@ -281,6 +366,19 @@ export class AdminAccountsService {
     if (byEmail) {
       throw new BusinessException(UserErrors.EMAIL_DUPLICATED);
     }
+  }
+
+  private toItem(admin: AdminAccountRow): AdminAccountItemResDto {
+    return {
+      userId: admin.id,
+      loginId: admin.loginId,
+      name: adminDisplayName(admin),
+      email: admin.email,
+      userStatus: admin.userStatus,
+      duty: admin.adminProfile?.duty ?? null,
+      createDate: admin.createDate,
+      lastLoginDate: admin.lastLoginDate,
+    };
   }
 }
 
