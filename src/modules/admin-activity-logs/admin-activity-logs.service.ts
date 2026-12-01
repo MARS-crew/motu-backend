@@ -21,6 +21,7 @@ import {
   AdminActivityLogItemResDto,
   GetAdminActivityLogsResDto,
 } from './dto/res/get-admin-activity-logs-res.dto.js';
+import { escapeLike } from '../../common/utils/like-pattern.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -179,7 +180,7 @@ export class AdminActivityLogsService {
 
     return {
       admin: query.adminLoginId
-        ? { loginId: { contains: query.adminLoginId } }
+        ? { loginId: { contains: escapeLike(query.adminLoginId) } }
         : undefined,
       targetType: query.targetType,
       targetId:
