@@ -25,6 +25,7 @@ import {
 } from './listing-applications.constants.js';
 import { ListingApplicationErrors } from './listing-applications.errors.js';
 import { ListingStepValidationService } from './listing-step-validation.service.js';
+import { escapeLike } from '../../common/utils/like-pattern.js';
 
 const reviewableWhere: Prisma.ListingApplicationWhereInput = {
   deletedDate: null,
@@ -48,9 +49,8 @@ type ListingSummary = Prisma.ListingApplicationGetPayload<{
 }>;
 
 function containsSearch(value: string) {
-  // Prisma의 contains는 LIKE를 사용하므로 패턴 문자를 이스케이프한다.
   return {
-    contains: value.replace(/[\\%_]/g, '\\$&'),
+    contains: escapeLike(value),
     mode: 'insensitive' as const,
   };
 }
