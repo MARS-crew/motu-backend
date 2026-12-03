@@ -48,6 +48,10 @@ export class PushInstallationsService {
       if (!session) {
         throw new BusinessException(PushErrors.INVALID_SESSION);
       }
+      const existing = await tx.pushInstallation.findUnique({ where: { id } });
+      if (existing?.isActive && existing.userId !== userId) {
+        throw new BusinessException(PushErrors.IN_USE);
+      }
       // 같은 토큰의 이전 설치를 해제한다. 늦은 발송 결과는 버전 조건으로 새 등록을 해제하지 못한다.
       await tx.pushInstallation.updateMany({
         where: { expoPushToken: dto.expoPushToken, id: { not: id } },
@@ -57,7 +61,6 @@ export class PushInstallationsService {
           version: { increment: 1 },
         },
       });
-      const existing = await tx.pushInstallation.findUnique({ where: { id } });
       const same =
         existing?.userId === userId &&
         existing.refreshTokenId === session.id &&
