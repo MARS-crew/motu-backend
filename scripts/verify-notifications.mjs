@@ -52,6 +52,7 @@ try {
   process.env.NODE_ENV = 'test';
   process.env.BREVO_API_KEY = '';
   process.env.FILE_STORAGE_DRIVER = 'local';
+  process.env.PUSH_DELIVERY_MODE = 'off';
   await promisify(execFile)(
     process.execPath,
     ['node_modules/prisma/build/index.js', 'migrate', 'deploy'],
@@ -75,6 +76,13 @@ try {
   await app.listen(0, '127.0.0.1');
   base = `http://127.0.0.1:${app.getHttpServer().address().port}/api`;
   const prisma = app.get(PrismaService);
+  // 이 스크립트가 만든 일회용 DB에서만 자식 결과·발송 대기부터 정리한다.
+  const clearNotifications = () =>
+    prisma.$transaction([
+      prisma.pushDeliveryResult.deleteMany(),
+      prisma.pushDelivery.deleteMany(),
+      prisma.notification.deleteMany(),
+    ]);
   const notifications = app.get(NotificationsService);
   const warnings = app.get(ListingDraftNotificationsService);
   const applications = app.get(ListingApplicationsService);
@@ -288,8 +296,8 @@ try {
     a.token,
     'PATCH',
     undefined,
-    404,
-    'NOTIFICATION_NOT_FOUND',
+    400,
+    'BAD_REQUEST',
   );
   await call(
     '/notifications/2147483647/read',
@@ -331,7 +339,43 @@ try {
     '빈 후속 페이지',
   );
 
-  await prisma.notification.deleteMany();
+  const session = await prisma.refreshToken.findFirstOrThrow({
+    where: { userId: a.id, revokedAt: null },
+  });
+  const installation = await prisma.pushInstallation.create({
+    data: {
+      id: randomUUID(),
+      userId: a.id,
+      refreshTokenId: session.id,
+      projectId: randomUUID(),
+      expoPushToken: 'ExpoPushToken[notification_cleanup_fixture]',
+      platform: 'android',
+    },
+  });
+  const delivery = await prisma.pushDelivery.create({
+    data: {
+      notificationId: buyId,
+      installationId: installation.id,
+      installationVersion: installation.version,
+      userId: a.id,
+      expiresAt: new Date(Date.now() + 15 * 60_000),
+    },
+  });
+  await prisma.pushDeliveryResult.create({
+    data: {
+      id: randomUUID(),
+      deliveryId: delivery.id,
+      phase: 'SEND',
+      outcome: 'REQUESTED',
+    },
+  });
+  await clearNotifications();
+  check(
+    (await prisma.pushDeliveryResult.count()) === 0 &&
+      (await prisma.pushDelivery.count()) === 0 &&
+      (await prisma.notification.count()) === 0,
+    '푸시 결과·발송 대기가 있는 알림도 FK 순서대로 정리',
+  );
   const now = Date.now();
   const draft = async (days, patch = {}) =>
     prisma.listingApplication.create({
@@ -432,7 +476,7 @@ try {
   );
 
   await prisma.listingApplication.deleteMany();
-  await prisma.notification.deleteMany();
+  await clearNotifications();
   await prisma.listingApplication.createMany({
     data: Array.from({ length: 103 }, (_, index) => ({
       userId: index % 2 ? a.id : b.id,

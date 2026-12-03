@@ -76,7 +76,9 @@
 
 ## 푸시 발송기 연결 계약
 
-푸시 발송 기능은 포함하지 않는다. 발송기 모듈에서 `NotificationsModule`을 import하고 export된 `NotificationSettingsService`를 주입한다.
+설정 티켓 이후 추가한 주문 체결·목표가의 실제 발송 구현은 [Expo 푸시](push-notifications.md)에 정리했다. 아래 판단 함수를 전송 직전에 재사용한다.
+
+설정 API 자체는 외부 전송을 실행하지 않는다. 실제 발송 모듈에서 `NotificationsModule`을 import하고 export된 `NotificationSettingsService`를 주입한다.
 
 ```ts
 const decision = await notificationSettings.getPushDecision(userId, new Date());
@@ -98,7 +100,7 @@ if (!decision.allowed) {
 | `USER_UNAVAILABLE` | 없거나 삭제·탈퇴·잠금·정지 등 비활성 회원 |
 | `INVALID_TIME` | 잘못된 Date. 발송하지 않음 |
 
-FCM·기기 토큰 등록·OS 권한 요청·공급자 재시도·예약 큐 구현은 별도 범위다. 이 판단을 [앱 내 알림](notifications.md)의 생성·목록·읽음·미확인 수에 적용하지 않는다. 푸시 OFF여도 앱 내 체결·목표가·만료 안내 이력은 기존대로 저장·조회한다.
+기기 등록·Expo 발송·결과 처리는 별도 [Expo 푸시](push-notifications.md)에 구현되어 있다. OS 권한 요청·앱 빌드는 프론트 연결 범위다. 이 판단을 [앱 내 알림](notifications.md)의 생성·목록·읽음·미확인 수에 적용하지 않는다. 푸시 OFF여도 앱 내 체결·목표가·만료 안내 이력은 기존대로 저장·조회한다.
 
 ## 로컬 Swagger 확인
 

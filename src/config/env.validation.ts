@@ -41,6 +41,23 @@ export enum LogLevel {
 }
 
 export class EnvironmentVariables {
+  /** 실제 외부 발송은 명시적으로 expo일 때만 활성화한다. */
+  @IsEnum({ off: 'off', expo: 'expo' })
+  PUSH_DELIVERY_MODE: string = 'off';
+
+  @ValidateIf(
+    (env: EnvironmentVariables) =>
+      env.PUSH_DELIVERY_MODE === 'expo' || !!env.EXPO_PROJECT_ID,
+  )
+  @Matches(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
+  EXPO_PROJECT_ID?: string;
+
+  /** Expo enhanced push security용. 앱에 노출하지 않는다. */
+  @ValidateIf((env: EnvironmentVariables) => env.PUSH_DELIVERY_MODE === 'expo')
+  @IsString()
+  @MinLength(1)
+  EXPO_ACCESS_TOKEN?: string;
+
   @IsEnum(NodeEnv)
   NODE_ENV: NodeEnv = NodeEnv.Development;
 
