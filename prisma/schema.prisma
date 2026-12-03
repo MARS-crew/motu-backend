@@ -344,13 +344,13 @@ model Verification {
 /// 로그인 세션별 Refresh 토큰. 원문은 저장하지 않고 해시만 저장한다.
 model RefreshToken {
   pushInstallations PushInstallation[]
-  id         Int       @id @default(autoincrement()) @map("refresh_token_id")
-  userId     Int       @map("user_id")
-  tokenHash  String    @unique @map("token_hash") @db.VarChar(64)
-  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  id                Int                @id @default(autoincrement()) @map("refresh_token_id")
+  userId            Int                @map("user_id")
+  tokenHash         String             @unique @map("token_hash") @db.VarChar(64)
+  expiresAt         DateTime           @map("expires_at") @db.Timestamptz(3)
   /// 재발급·로그아웃·비밀번호 변경 등으로 폐기된 시각
-  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
-  createDate DateTime  @default(now()) @map("create_date") @db.Timestamptz(3)
+  revokedAt         DateTime?          @map("revoked_at") @db.Timestamptz(3)
+  createDate        DateTime           @default(now()) @map("create_date") @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -974,18 +974,18 @@ enum NotificationType {
 /// 앱 내 알림 이력. eventKey는 생산자가 재시도해도 바뀌지 않는 이벤트 식별자다.
 model Notification {
   pushDeliveries PushDelivery[]
-  id           Int              @id @default(autoincrement()) @map("notification_id")
-  userId       Int              @map("user_id")
-  type         NotificationType @map("notification_type")
-  eventKey     String           @map("event_key") @db.VarChar(200)
-  content      String           @db.VarChar(500)
+  id             Int              @id @default(autoincrement()) @map("notification_id")
+  userId         Int              @map("user_id")
+  type           NotificationType @map("notification_type")
+  eventKey       String           @map("event_key") @db.VarChar(200)
+  content        String           @db.VarChar(500)
   /// 이벤트 발생 당시의 값. 금액·수량·거래 식별자는 문자열로 보존한다.
-  payload      Json
-  isRead       Boolean          @default(false) @map("is_read")
-  readAt       DateTime?        @map("read_at") @db.Timestamptz(3)
-  createDate   DateTime         @default(now()) @map("create_date") @db.Timestamptz(3)
-  modifiedDate DateTime         @updatedAt @map("modified_date") @db.Timestamptz(3)
-  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payload        Json
+  isRead         Boolean          @default(false) @map("is_read")
+  readAt         DateTime?        @map("read_at") @db.Timestamptz(3)
+  createDate     DateTime         @default(now()) @map("create_date") @db.Timestamptz(3)
+  modifiedDate   DateTime         @updatedAt @map("modified_date") @db.Timestamptz(3)
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, type, eventKey])
   @@index([userId, createDate, id])
@@ -1008,17 +1008,17 @@ enum PushDeliveryStatus {
 
 /// 앱 설치별 푸시 등록. 회원·세션은 refreshToken을 통해 검증하며 버전 변경 전 작업은 발송하지 않는다.
 model PushInstallation {
-  id             String @id @db.Uuid
-  userId         Int @map("user_id")
-  refreshTokenId Int @map("refresh_token_id")
-  projectId      String @map("project_id") @db.Uuid
-  expoPushToken  String? @unique @map("expo_push_token") @db.VarChar(255)
-  platform       String @db.VarChar(10)
-  version        Int @default(1)
-  isActive       Boolean @default(true) @map("is_active")
-  createDate     DateTime @default(now()) @map("create_date") @db.Timestamptz(3)
-  modifiedDate   DateTime @updatedAt @map("modified_date") @db.Timestamptz(3)
-  refreshToken   RefreshToken @relation(fields: [refreshTokenId], references: [id])
+  id             String         @id @db.Uuid
+  userId         Int            @map("user_id")
+  refreshTokenId Int            @map("refresh_token_id")
+  projectId      String         @map("project_id") @db.Uuid
+  expoPushToken  String?        @unique @map("expo_push_token") @db.VarChar(255)
+  platform       String         @db.VarChar(10)
+  version        Int            @default(1)
+  isActive       Boolean        @default(true) @map("is_active")
+  createDate     DateTime       @default(now()) @map("create_date") @db.Timestamptz(3)
+  modifiedDate   DateTime       @updatedAt @map("modified_date") @db.Timestamptz(3)
+  refreshToken   RefreshToken   @relation(fields: [refreshTokenId], references: [id])
   deliveries     PushDelivery[]
 
   @@index([userId, isActive])
@@ -1027,24 +1027,24 @@ model PushInstallation {
 
 /// 알림 커밋과 함께 기록하는 기기별 발송 대기. ACCEPTED는 공급자 접수이며 사용자 수신·읽음이 아니다.
 model PushDelivery {
-  id                  String @id @default(uuid()) @db.Uuid
-  notificationId      Int @map("notification_id")
-  installationId      String @map("installation_id") @db.Uuid
-  installationVersion Int @map("installation_version")
-  userId              Int @map("user_id")
-  status              PushDeliveryStatus @default(PENDING)
-  attempts            Int @default(0)
-  nextAttemptAt       DateTime @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
-  expiresAt           DateTime @map("expires_at") @db.Timestamptz(3)
-  receiptId           String? @map("receipt_id") @db.VarChar(255)
-  receiptDeadline     DateTime? @map("receipt_deadline") @db.Timestamptz(3)
-  leaseId             String? @map("lease_id") @db.Uuid
-  lockedUntil         DateTime? @map("locked_until") @db.Timestamptz(3)
-  reason              String? @db.VarChar(80)
-  createDate          DateTime @default(now()) @map("create_date") @db.Timestamptz(3)
-  modifiedDate        DateTime @updatedAt @map("modified_date") @db.Timestamptz(3)
-  notification        Notification @relation(fields: [notificationId], references: [id])
-  installation        PushInstallation @relation(fields: [installationId], references: [id])
+  id                  String               @id @default(uuid()) @db.Uuid
+  notificationId      Int                  @map("notification_id")
+  installationId      String               @map("installation_id") @db.Uuid
+  installationVersion Int                  @map("installation_version")
+  userId              Int                  @map("user_id")
+  status              PushDeliveryStatus   @default(PENDING)
+  attempts            Int                  @default(0)
+  nextAttemptAt       DateTime             @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  expiresAt           DateTime             @map("expires_at") @db.Timestamptz(3)
+  receiptId           String?              @map("receipt_id") @db.VarChar(255)
+  receiptDeadline     DateTime?            @map("receipt_deadline") @db.Timestamptz(3)
+  leaseId             String?              @map("lease_id") @db.Uuid
+  lockedUntil         DateTime?            @map("locked_until") @db.Timestamptz(3)
+  reason              String?              @db.VarChar(80)
+  createDate          DateTime             @default(now()) @map("create_date") @db.Timestamptz(3)
+  modifiedDate        DateTime             @updatedAt @map("modified_date") @db.Timestamptz(3)
+  notification        Notification         @relation(fields: [notificationId], references: [id])
+  installation        PushInstallation     @relation(fields: [installationId], references: [id])
   results             PushDeliveryResult[]
 
   @@unique([notificationId, installationId])
@@ -1054,15 +1054,15 @@ model PushDelivery {
 
 /// 네트워크 요청 전 기록하고 응답 후 갱신한다. 토큰·자격 증명·본문·공급자의 원문 오류는 저장하지 않는다.
 model PushDeliveryResult {
-  id           String @id @db.Uuid
-  deliveryId   String @map("delivery_id") @db.Uuid
-  phase        String @db.VarChar(10)
-  outcome      String @db.VarChar(30)
-  errorCode    String? @map("error_code") @db.VarChar(80)
-  receiptId    String? @map("receipt_id") @db.VarChar(255)
-  createDate   DateTime @default(now()) @map("create_date") @db.Timestamptz(3)
-  finishedAt   DateTime? @map("finished_at") @db.Timestamptz(3)
-  delivery     PushDelivery @relation(fields: [deliveryId], references: [id])
+  id         String       @id @db.Uuid
+  deliveryId String       @map("delivery_id") @db.Uuid
+  phase      String       @db.VarChar(10)
+  outcome    String       @db.VarChar(30)
+  errorCode  String?      @map("error_code") @db.VarChar(80)
+  receiptId  String?      @map("receipt_id") @db.VarChar(255)
+  createDate DateTime     @default(now()) @map("create_date") @db.Timestamptz(3)
+  finishedAt DateTime?    @map("finished_at") @db.Timestamptz(3)
+  delivery   PushDelivery @relation(fields: [deliveryId], references: [id])
 
   @@index([deliveryId, createDate])
   @@map("push_delivery_results")
