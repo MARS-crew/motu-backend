@@ -10,7 +10,13 @@ export const PushErrors = {
   INVALID_SESSION: {
     code: 'PUSH_INVALID_SESSION',
     message: '현재 로그인 세션으로 기기를 다시 등록해 주세요.',
-    status: HttpStatus.UNAUTHORIZED,
+    status: HttpStatus.CONFLICT,
+  },
+  IN_USE: {
+    code: 'PUSH_INSTALLATION_IN_USE',
+    message:
+      '다른 계정에서 사용 중인 기기입니다. 기존 계정에서 해제한 뒤 다시 등록해 주세요.',
+    status: HttpStatus.CONFLICT,
   },
   PROJECT_MISMATCH: {
     code: 'PUSH_PROJECT_MISMATCH',
