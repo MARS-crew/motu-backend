@@ -41,7 +41,8 @@ describe('AuthService', () => {
         : Promise.all(arg as Promise<unknown>[]),
     ),
   } as unknown as PrismaService;
-  const authTx = { $queryRaw: vi.fn(), refreshToken };
+  const pushInstallation = { updateMany: vi.fn() };
+  const authTx = { $queryRaw: vi.fn(), refreshToken, pushInstallation };
   const signAsync = vi.fn().mockResolvedValue('access-token');
   const jwtService = { signAsync } as unknown as JwtService;
   const config = {
@@ -122,6 +123,7 @@ describe('AuthService', () => {
     findById.mockResolvedValue(user);
     findByEmail.mockResolvedValue(user);
     refreshToken.updateMany.mockResolvedValue({ count: 1 });
+    refreshToken.create.mockResolvedValue({ id: 20 });
     passwordResetToken.updateMany.mockResolvedValue({ count: 1 });
     passwordResetToken.findFirst.mockResolvedValue(null);
     authTx.$queryRaw.mockResolvedValue([{ userStatus: UserStatus.ACTIVE }]);
@@ -702,10 +704,19 @@ describe('AuthService', () => {
         where: { tokenHash: sha256('old-token') },
       });
       expect(refreshToken.updateMany).toHaveBeenCalledWith({
-        where: { id: 10, revokedAt: null },
+        where: {
+          id: 10,
+          userId: 1,
+          revokedAt: null,
+          expiresAt: { gt: expect.any(Date) },
+        },
         data: { revokedAt: expect.any(Date) },
       });
       expect(result.refreshToken).not.toBe('old-token');
+      expect(pushInstallation.updateMany).toHaveBeenCalledWith({
+        where: { refreshTokenId: 10, userId: 1 },
+        data: { refreshTokenId: 20 },
+      });
     });
 
     it('이미 폐기된 토큰을 다시 쓰면 그 사용자의 세션을 모두 끊는다', async () => {
