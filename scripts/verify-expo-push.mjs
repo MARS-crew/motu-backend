@@ -254,13 +254,13 @@ try {
     await call(route(randomUUID()), primary.user, {
       method: 'PUT',
       body,
-      status: body?.refreshToken === 'x'.repeat(43) ? 401 : 400,
+      status: body?.refreshToken === 'x'.repeat(43) ? 409 : 400,
     });
   }
   await call(route(randomUUID()), primary.user, {
     method: 'PUT',
     body: { ...primary.body, refreshToken: other.refreshToken },
-    status: 401,
+    status: 409,
     code: 'PUSH_INVALID_SESSION',
   });
   await call(route(randomUUID()), primary.user, {
@@ -282,6 +282,38 @@ try {
       !('refreshToken' in same),
     '등록 멱등성과 응답 비밀 제외',
   );
+  const ownerBefore = await prisma.pushInstallation.findUniqueOrThrow({
+    where: { id: primary.id },
+  });
+  const intruder = await setupDevice();
+  const intruderBefore = await prisma.pushInstallation.findUniqueOrThrow({
+    where: { id: intruder.id },
+  });
+  await Promise.all(
+    [0, 1].map((instance) =>
+      call(route(primary.id), intruder.user, {
+        method: 'PUT',
+        body: intruder.body,
+        instance,
+        status: 409,
+        code: 'PUSH_INSTALLATION_IN_USE',
+      }),
+    ),
+  );
+  assert.deepEqual(
+    await prisma.pushInstallation.findUniqueOrThrow({
+      where: { id: primary.id },
+    }),
+    ownerBefore,
+  );
+  checks++;
+  assert.deepEqual(
+    await prisma.pushInstallation.findUniqueOrThrow({
+      where: { id: intruder.id },
+    }),
+    intruderBefore,
+  );
+  checks++;
   await call(route(primary.id), other, {
     method: 'DELETE',
     status: 404,
@@ -481,6 +513,20 @@ try {
     !activeDevice.refreshToken.revokedAt,
     '재발급 시 기기를 새 세션 토큰으로 원자적 이동',
   );
+  await call(route(rotating.id), rotating.user, {
+    method: 'PUT',
+    body: rotating.body,
+    status: 409,
+    code: 'PUSH_INVALID_SESSION',
+  });
+  const registeredAfterRefresh = await call(route(rotating.id), rotating.user, {
+    method: 'PUT',
+    body: { ...rotating.body, refreshToken: refreshed.refreshToken },
+  });
+  check(
+    registeredAfterRefresh.version === activeDevice.version,
+    '409 뒤 최신 세션으로 본문을 다시 만들면 같은 기기 등록 복구',
+  );
   await run();
   check(
     (await job(refreshEvent.notification.id)).status === 'RECEIPT',
@@ -492,6 +538,14 @@ try {
   });
   const switched = await setupDevice();
   const oldAccountEvent = await emit(switched.user.id);
+  await call(route(switched.id), switched.user, {
+    method: 'DELETE',
+    status: 204,
+  });
+  await call('/auth/logout', null, {
+    method: 'POST',
+    body: { refreshToken: switched.user.refreshToken },
+  });
   await call(route(switched.id), other, {
     method: 'PUT',
     body: registration(other),
@@ -647,6 +701,73 @@ try {
   check(
     (await job(missingEvent.notification.id)).status === 'UNKNOWN',
     'receipt 조회 만료',
+  );
+  for (const expired of [false, true]) {
+    const terminal = await setupDevice();
+    const terminalEvent = await emit(terminal.user.id);
+    await run();
+    const terminalJob = await job(terminalEvent.notification.id);
+    await prisma.pushDelivery.update({
+      where: { id: terminalJob.id },
+      data: {
+        nextAttemptAt: new Date(0),
+        ...(expired ? { expiresAt: new Date(0) } : {}),
+      },
+    });
+    let receiptCalls = 0;
+    providers[0].receipt = async () => {
+      receiptCalls++;
+      return { kind: 'error', code: 'MessageRateExceeded', retryable: true };
+    };
+    await run();
+    const failed = await job(terminalEvent.notification.id);
+    check(
+      failed.status === 'FAILED' && failed.reason === 'MessageRateExceeded',
+      '확정 receipt 오류는 발송 유효기간과 관계없이 FAILED ' + expired,
+    );
+    const result = await prisma.pushDeliveryResult.findFirstOrThrow({
+      where: { deliveryId: failed.id, phase: 'RECEIPT' },
+    });
+    check(
+      result.outcome === 'FAILED' && result.errorCode === 'MessageRateExceeded',
+      'receipt 최종 실패 사유·시각 보존',
+    );
+    await due(failed.id);
+    await run();
+    check(
+      receiptCalls === 1 &&
+        (await job(terminalEvent.notification.id)).attempts === 1 &&
+        messages.filter(
+          (m) => m.data.notificationId === terminalEvent.notification.id,
+        ).length === 1,
+      '실패 receipt는 다시 조회하거나 원문을 재전송하지 않음',
+    );
+    providers[0].receipt = async () => ({ kind: 'accepted' });
+  }
+  const networkReceipt = await setupDevice();
+  const networkReceiptEvent = await emit(networkReceipt.user.id);
+  await run();
+  const networkReceiptJob = await job(networkReceiptEvent.notification.id);
+  await due(networkReceiptJob.id);
+  providers[0].receipt = async () => ({
+    kind: 'error',
+    code: 'RECEIPT_NETWORK_ERROR',
+    retryable: true,
+  });
+  await run();
+  check(
+    (await job(networkReceiptEvent.notification.id)).status === 'RECEIPT',
+    'receipt 통신 실패는 확정 실패와 구분해 조회만 재시도',
+  );
+  providers[0].receipt = async () => ({ kind: 'accepted' });
+  await due(networkReceiptJob.id);
+  await run();
+  check(
+    (await job(networkReceiptEvent.notification.id)).status === 'ACCEPTED' &&
+      messages.filter(
+        (m) => m.data.notificationId === networkReceiptEvent.notification.id,
+      ).length === 1,
+    'receipt 통신 복구 후 원문 재전송 없이 결과 확인',
   );
   // 비밀번호 재설정 등 전체 세션 폐기도 동일하게 적용된다.
   const revoked = await setupDevice(),
