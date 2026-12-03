@@ -264,16 +264,12 @@ export class AuthService {
     }
     this.assertLoginAllowed(user);
 
-    // 동시에 같은 토큰으로 재발급을 요청하면 한 요청만 성공한다.
-    const { count } = await this.prisma.refreshToken.updateMany({
-      where: { id: saved.id, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-    if (count === 0) {
-      throw new BusinessException(AuthErrors.INVALID_REFRESH_TOKEN);
-    }
-
-    return this.issueTokens({ userId: user.id, role: user.role });
+    // 세션 교체와 기기 연결 이동을 같은 트랜잭션으로 처리한다.
+    return this.issueTokens(
+      { userId: user.id, role: user.role },
+      undefined,
+      saved.id,
+    );
   }
 
   async logout(refreshToken: string): Promise<void> {
@@ -558,6 +554,7 @@ export class AuthService {
   private async issueTokens(
     user: AuthUser,
     onIssued?: (tx: Prisma.TransactionClient) => Promise<void>,
+    rotatingTokenId?: number,
   ): Promise<RefreshTokenResDto> {
     const accessToken = await this.jwtService.signAsync({
       sub: user.userId,
@@ -581,13 +578,33 @@ export class AuthService {
       }
       this.assertLoginAllowed(current);
 
-      await tx.refreshToken.create({
+      if (rotatingTokenId !== undefined) {
+        const { count } = await tx.refreshToken.updateMany({
+          where: {
+            id: rotatingTokenId,
+            userId: user.userId,
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+          },
+          data: { revokedAt: new Date() },
+        });
+        if (!count) {
+          throw new BusinessException(AuthErrors.INVALID_REFRESH_TOKEN);
+        }
+      }
+      const issued = await tx.refreshToken.create({
         data: {
           userId: user.userId,
           tokenHash: this.hashToken(refreshToken),
           expiresAt: new Date(Date.now() + refreshDays * DAY_MS),
         },
       });
+      if (rotatingTokenId !== undefined) {
+        await tx.pushInstallation.updateMany({
+          where: { refreshTokenId: rotatingTokenId, userId: user.userId },
+          data: { refreshTokenId: issued.id },
+        });
+      }
       await onIssued?.(tx);
     });
 
