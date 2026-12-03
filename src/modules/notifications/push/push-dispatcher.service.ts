@@ -229,6 +229,18 @@ export class PushDispatcherService implements OnModuleInit, OnModuleDestroy {
 
   private async handle(job: PushDelivery, result: PushProviderResult) {
     const receipt = job.status === Status.CHECKING;
+    if (receipt && result.kind === 'error') {
+      // receipt 자체의 오류는 확정된 전달 결과다. 조회 통신 장애만 재조회한다.
+      const retry = result.code === 'RECEIPT_NETWORK_ERROR';
+      await this.finish(
+        job,
+        retry ? Status.RECEIPT : Status.FAILED,
+        result.code,
+        retry ? { nextAttemptAt: new Date(Date.now() + 15 * 60_000) } : {},
+        result.deactivate === true,
+      );
+      return;
+    }
     if (result.kind === 'ticket') {
       await this.finish(job, Status.RECEIPT, 'TICKET_ACCEPTED', {
         receiptId: result.receiptId,
@@ -237,16 +249,10 @@ export class PushDispatcherService implements OnModuleInit, OnModuleDestroy {
       });
     } else if (result.kind === 'accepted') {
       await this.finish(job, Status.ACCEPTED, 'PROVIDER_ACCEPTED');
-    } else if (
-      result.kind === 'pending' ||
-      (receipt && result.kind === 'error' && result.retryable)
-    ) {
-      await this.finish(
-        job,
-        Status.RECEIPT,
-        result.kind === 'error' ? result.code : 'RECEIPT_PENDING',
-        { nextAttemptAt: new Date(Date.now() + 15 * 60_000) },
-      );
+    } else if (result.kind === 'pending') {
+      await this.finish(job, Status.RECEIPT, 'RECEIPT_PENDING', {
+        nextAttemptAt: new Date(Date.now() + 15 * 60_000),
+      });
     } else if (result.kind === 'error') {
       const retry =
         result.retryable && job.attempts < 5 && job.expiresAt > new Date();
