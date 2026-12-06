@@ -53,6 +53,7 @@ API마다 아래 넷 중 하나입니다. 각 API 표의 **로그인** 칸에 �
 | 401 `AUTH_TOKEN_EXPIRED` | Access 토큰 만료 | `POST /api/auth/refresh`로 재발급하고 원래 요청을 다시 보냅니다. Refresh 토큰도 응답의 새 값으로 바꿔 저장합니다. |
 | 401 `AUTH_INVALID_REFRESH_TOKEN` | 재발급 실패 (만료, 이미 사용, 로그아웃됨) | 저장한 토큰을 지우고 로그인 화면으로 보냅니다. 비회원도 볼 수 있는 화면(로그인 "선택")은 토큰 없이 다시 호출하면 됩니다. |
 | 401 `AUTH_UNAUTHORIZED` | 토큰이 없거나 잘못됨 | 로그인이 필요한 기능이면 로그인 유도 모달(USR-AUTH-000)을 띄웁니다. |
+| 409 `PUSH_INVALID_SESSION` | 푸시 기기 등록 본문의 Refresh 토큰이 현재 회원의 유효 세션과 일치하지 않음 | 이 응답만으로 토큰 재발급을 반복하지 않습니다. 진행 중인 재발급이 끝난 뒤 저장된 최신 Refresh 토큰으로 등록 본문을 새로 만들어 재요청합니다. 유효 세션이 없으면 다시 로그인합니다. |
 | 403 `AUTH_ACCOUNT_LOCKED` / `AUTH_ACCOUNT_BLOCKED` | 로그인 중에 계정이 잠기거나 정지됨 (모든 API에서 올 수 있음) | 로그아웃하고 로그인 화면의 잠금 안내(USR-AUTH-001-M01)로 보냅니다. |
 | 403 `AUTH_FORBIDDEN` | 관리자 API를 일반 회원이 호출 | 접근 권한 없음 안내 |
 

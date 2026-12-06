@@ -1,6 +1,7 @@
 import type { PrismaService } from '../../common/prisma/prisma.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { NotificationsService } from './notifications.service.js';
+import { PushOutboxService } from './push/push-outbox.service.js';
 
 describe('회원 알림', () => {
   const now = new Date('2026-10-26T00:00:00Z');
@@ -14,7 +15,11 @@ describe('회원 알림', () => {
   };
   const tx = { notification: model };
   const prisma = { notification: model, $transaction: vi.fn() };
-  const service = new NotificationsService(prisma as unknown as PrismaService);
+  const pushOutbox = { enqueue: vi.fn() };
+  const service = new NotificationsService(
+    prisma as unknown as PrismaService,
+    pushOutbox as unknown as PushOutboxService,
+  );
   const record = {
     id: 1,
     userId: 2,

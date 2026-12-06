@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { PushOutboxService } from './push/push-outbox.service.js';
 import { BusinessException } from '../../common/exceptions/business.exception.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { NotificationType, Prisma } from '../../generated/prisma/client.js';
@@ -13,7 +14,10 @@ import { NotificationErrors as Errors } from './notifications.errors.js';
 
 @Injectable()
 export class NotificationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly pushOutbox: PushOutboxService,
+  ) {}
 
   async list(userId: number, page: number, size: number) {
     const [items, totalCount] = await this.prisma.$transaction(
@@ -178,6 +182,9 @@ export class NotificationsService {
       const item = await client.notification.findUniqueOrThrow({
         where: { userId_type_eventKey: { userId, type, eventKey } },
       });
+      if (inserted.count === 1) {
+        await this.pushOutbox.enqueue(client, item);
+      }
       return { notification: this.toItem(item), created: inserted.count === 1 };
     };
     return tx ? persist(tx) : this.prisma.$transaction(persist);
