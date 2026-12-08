@@ -166,6 +166,14 @@ export class EnvironmentVariables {
   @IsEnum(VerificationCodeExposure)
   VERIFICATION_CODE_EXPOSURE: VerificationCodeExposure =
     VerificationCodeExposure.Off;
+
+  /**
+   * QA용 SMS 인증번호 확인 페이지(`/api/qa/sms?key=...`)의 키. 비우면 페이지가 꺼진다(404).
+   * SMS를 실제로 보내지 않을 때(SMS_SENDER 없음)만 의미가 있다. 실제 사용자가 있는 환경에서는 비운다.
+   */
+  @ValidateIf((env: EnvironmentVariables) => !!env.QA_SMS_VIEWER_KEY)
+  @MinLength(16)
+  QA_SMS_VIEWER_KEY?: string;
 }
 
 /** 운영 환경이거나 BREVO_API_KEY가 있으면 Brevo로 메일을 보낸다. */
