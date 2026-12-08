@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { EnvironmentVariables } from '../../config/env.validation.js';
 import { BrevoSmsSender } from './brevo-sms-sender.js';
 import { ConsoleSmsSender } from './console-sms-sender.js';
+import { SmsOutbox } from './sms-outbox.js';
 import { SmsSender } from './sms-sender.js';
 
 /**
@@ -11,6 +12,7 @@ import { SmsSender } from './sms-sender.js';
  */
 function createSmsSender(
   config: ConfigService<EnvironmentVariables, true>,
+  outbox: SmsOutbox,
 ): SmsSender {
   const apiKey = config.get('BREVO_API_KEY', { infer: true });
   const sender = config.get('SMS_SENDER', { infer: true });
@@ -21,18 +23,19 @@ function createSmsSender(
   new Logger(SmsModule.name).warn(
     'SMS_SENDER가 없어 SMS를 보내지 않고 서버 로그에 출력합니다.',
   );
-  return new ConsoleSmsSender();
+  return new ConsoleSmsSender(outbox);
 }
 
 @Global()
 @Module({
   providers: [
+    SmsOutbox,
     {
       provide: SmsSender,
-      inject: [ConfigService],
+      inject: [ConfigService, SmsOutbox],
       useFactory: createSmsSender,
     },
   ],
-  exports: [SmsSender],
+  exports: [SmsSender, SmsOutbox],
 })
 export class SmsModule {}
