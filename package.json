@@ -25,6 +25,7 @@
     "db:seed": "prisma db seed",
     "db:seed:dashboard": "tsx prisma/seed-dashboard.ts",
     "db:seed:cases": "tsx prisma/seed-cases.ts",
+    "db:seed:qa": "prisma db execute --file prisma/seed-qa.sql",
     "db:studio": "prisma studio",
     "postinstall": "prisma generate"
   },

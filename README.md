@@ -87,6 +87,11 @@ npm run start:dev       # 개발 서버 (watch 모드)
 - 최근 운영 이력: 최근 7일 관리자 활동 이력이 4건 미만이면 5건을 남깁니다.
 - 대시보드는 "지금" 기준이라 며칠 지나면 최근 구간이 비어 보입니다. 그때 `npm run db:seed:dashboard`를 다시 실행하면 마지막 체결 뒤부터 지금까지 채우고, 오늘 가입 회원·오늘 탐지된 이상 거래가 없으면 더 만들고, 어제 일별 통계를 갱신합니다. 서버가 떠 있는 동안 실행했다면 서버를 다시 시작합니다.
 
+QA 시나리오 테스트용 보충 데이터(`prisma/seed-qa.sql`)는 기본 seed 다음에 `npm run db:seed:qa`로 넣습니다. 운영(QA) DB에도 같은 SQL을 Postgres 서비스에서 psql로 실행합니다. 여러 번 실행해도 되고, 실행할 때마다 시간이 지나 사라지는 상태를 되돌립니다.
+- 신규 상장 상품 `QA0001`(QA신규상품): 상장일을 실행 시점 1일 전으로 맞춥니다 (New 배지).
+- 공지: `[QA]` 일반 공지 8건(페이지 이동 확인), 지금 게시 중인 중요 공지가 3건이 되도록 채웁니다 (동시 3건 제한 확인).
+- `motufail4`: 로그인 실패 4회 상태로 되돌립니다. 비밀번호는 `motufail3`과 같습니다.
+
 - Swagger에서 `POST /api/auth/login`으로 로그인한 뒤, 응답의 `accessToken`을 오른쪽 위 **Authorize**에 넣으면 로그인이 필요한 API를 호출할 수 있습니다.
 - 저장소에 공개된 비밀번호라 **로컬 전용**입니다. production(`NODE_ENV=production`)에서는 `SEED_ADMIN_PASSWORD`, `SEED_USER_PASSWORD`를 지정하지 않으면 seed가 실행되지 않습니다.
 
@@ -121,6 +126,7 @@ npm run start:dev       # 개발 서버 (watch 모드)
 | `npm run db:seed` | 테스트 계정 생성 (이미 있으면 건너뜀) |
 | `npm run db:seed:dashboard` | 관리자 대시보드 테스트 데이터를 지금 기준으로 다시 채움 (로컬 전용) |
 | `npm run db:seed:cases` | 화면 상태별 목데이터 추가 (로컬 전용, 이미 있으면 건너뜀) |
+| `npm run db:seed:qa` | QA 보충 데이터 추가·상태 되돌림 (신규 상장, 공지, 로그인 실패 4회 계정) |
 | `npm run db:studio` | Prisma Studio (DB 조회 GUI) |
 
 ### 폴더 구조

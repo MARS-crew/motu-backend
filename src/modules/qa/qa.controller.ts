@@ -29,6 +29,6 @@ export class QaController {
           "default-src 'none'; style-src 'unsafe-inline'",
       })
       .type('html')
-      .send(this.qaService.renderSmsPage());
+      .send(this.qaService.renderPage());
   }
 }
