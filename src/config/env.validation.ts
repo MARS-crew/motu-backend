@@ -168,8 +168,8 @@ export class EnvironmentVariables {
     VerificationCodeExposure.Off;
 
   /**
-   * QA용 SMS 인증번호 확인 페이지(`/api/qa/sms?key=...`)의 키. 비우면 페이지가 꺼진다(404).
-   * SMS를 실제로 보내지 않을 때(SMS_SENDER 없음)만 의미가 있다. 실제 사용자가 있는 환경에서는 비운다.
+   * QA용 인증번호 확인 페이지(`/api/qa/sms?key=...`)의 키. 비우면 페이지가 꺼진다(404).
+   * 실제로 보내지 않은 SMS와 테스트 계정(@*.test) 메일을 보여준다. 실제 사용자가 있는 환경에서는 비운다.
    */
   @ValidateIf((env: EnvironmentVariables) => !!env.QA_SMS_VIEWER_KEY)
   @MinLength(16)
