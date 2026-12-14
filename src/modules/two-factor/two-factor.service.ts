@@ -324,6 +324,7 @@ export class TwoFactorService {
     userId: number,
     deviceIdHash: string,
     userAgent?: string,
+    authVersion = 0,
   ): Promise<void> {
     const now = new Date();
     const data = {
@@ -334,6 +335,7 @@ export class TwoFactorService {
       const [user] = await tx.$queryRaw<{ userId: number }[]>`
         SELECT user_id AS "userId" FROM users
         WHERE user_id = ${userId} AND user_status = ${UserStatus.ACTIVE}::user_status
+          AND auth_version = ${authVersion}
         FOR NO KEY UPDATE
       `;
       if (!user) {
@@ -348,8 +350,11 @@ export class TwoFactorService {
   }
 
   /** 비밀번호 재설정 등으로 모든 기기를 다시 확인하게 할 때 쓴다. */
-  async forgetDevices(userId: number): Promise<void> {
-    await this.prisma.trustedDevice.deleteMany({ where: { userId } });
+  async forgetDevices(
+    userId: number,
+    tx: Prisma.TransactionClient = this.prisma,
+  ): Promise<void> {
+    await tx.trustedDevice.deleteMany({ where: { userId } });
   }
 
   /** 2차 보안 설정 계정은 등록 휴대폰 SMS, 미설정 계정은 가입 이메일로 확인한다. */

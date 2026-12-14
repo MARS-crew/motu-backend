@@ -62,6 +62,8 @@ model User {
   role                  Role            @default(USER)
   /// 연속 로그인 실패 횟수. 로그인 성공 시 0으로 초기화한다.
   loginFailCount        Int             @default(0) @map("login_fail_count")
+  /// 관리자 비밀번호 재설정 이전에 발급한 토큰을 구분한다.
+  authVersion           Int             @default(0) @map("auth_version")
   lastLoginDate         DateTime?       @map("last_login_date") @db.Timestamptz(3)
   twoFactorStatus       TwoFactorStatus @default(NOT_SET) @map("two_factor_status")
   /// 2차 보안 인증 휴대폰. SMS 인증을 마친 번호만 들어간다. 해제하면 null이다.

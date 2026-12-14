@@ -42,7 +42,14 @@ describe('AuthService', () => {
     ),
   } as unknown as PrismaService;
   const pushInstallation = { updateMany: vi.fn() };
-  const authTx = { $queryRaw: vi.fn(), refreshToken, pushInstallation };
+  const authTx = {
+    $queryRaw: vi.fn(),
+    user: { updateMany: vi.fn(), findUnique: vi.fn() },
+    refreshToken,
+    pushInstallation,
+    passwordResetToken,
+    adminProfile,
+  };
   const signAsync = vi.fn().mockResolvedValue('access-token');
   const jwtService = { signAsync } as unknown as JwtService;
   const config = {
@@ -113,6 +120,7 @@ describe('AuthService', () => {
       nickname: '모투테스터',
       role: 'USER',
       userStatus: 'ACTIVE',
+      authVersion: 0,
       password: await hash('motuuser1!'),
     };
   });
@@ -126,7 +134,10 @@ describe('AuthService', () => {
     refreshToken.create.mockResolvedValue({ id: 20 });
     passwordResetToken.updateMany.mockResolvedValue({ count: 1 });
     passwordResetToken.findFirst.mockResolvedValue(null);
-    authTx.$queryRaw.mockResolvedValue([{ userStatus: UserStatus.ACTIVE }]);
+    authTx.$queryRaw.mockResolvedValue([
+      { userStatus: UserStatus.ACTIVE, authVersion: 0 },
+    ]);
+    authTx.user.updateMany.mockResolvedValue({ count: 1 });
   });
 
   describe('login', () => {
@@ -137,7 +148,11 @@ describe('AuthService', () => {
       });
 
       expect(recordLoginSuccess).toHaveBeenCalledWith(1);
-      expect(signAsync).toHaveBeenCalledWith({ sub: 1, role: 'USER' });
+      expect(signAsync).toHaveBeenCalledWith({
+        sub: 1,
+        role: 'USER',
+        authVersion: 0,
+      });
       expect(adminLoginHistories.recordFailure).not.toHaveBeenCalled();
       expect(adminLoginHistories.recordSuccess).not.toHaveBeenCalled();
       expect(result).toMatchObject({
@@ -341,6 +356,21 @@ describe('AuthService', () => {
       await expect(
         service.login({ loginId: 'motuuser', password: 'motuuser1!' }, client),
       ).rejects.toMatchObject({ response: { code: 'AUTH_ACCOUNT_BLOCKED' } });
+      expect(refreshToken.create).not.toHaveBeenCalled();
+      expect(adminLoginHistories.recordSuccess).not.toHaveBeenCalled();
+    });
+
+    it('관리자 자격 증명을 확인한 뒤 재설정이 먼저 완료되면 세션을 발급하지 않는다', async () => {
+      findByLoginId.mockResolvedValue(admin());
+      authTx.$queryRaw.mockResolvedValue([
+        { userStatus: UserStatus.ACTIVE, authVersion: 1 },
+      ]);
+
+      await expect(
+        service.login({ loginId: 'motuuser', password: 'motuuser1!' }, client),
+      ).rejects.toMatchObject({
+        response: { code: 'AUTH_INVALID_CREDENTIALS' },
+      });
       expect(refreshToken.create).not.toHaveBeenCalled();
       expect(adminLoginHistories.recordSuccess).not.toHaveBeenCalled();
     });
@@ -654,6 +684,7 @@ describe('AuthService', () => {
         1,
         sha256(DEVICE_ID),
         'Mozilla/5.0',
+        0,
       );
       expect(recordLoginSuccess).toHaveBeenCalledWith(1);
       expect(result).toMatchObject({
@@ -757,6 +788,23 @@ describe('AuthService', () => {
         deviceService.sendLoginVerification(loginToken),
       ).rejects.toMatchObject({ response: { code: 'AUTH_ACCOUNT_LOCKED' } });
     });
+
+    it('관리자 비밀번호 재설정 전에 받은 새 기기 확인 토큰은 로그인에 사용할 수 없다', async () => {
+      const admin = { ...user, role: 'ADMIN', authVersion: 2 };
+      findByLoginId.mockResolvedValue(admin);
+      twoFactorService.useTrustedDevice.mockResolvedValue(false);
+      const { loginToken } = (await login()) as { loginToken: string };
+      findById.mockResolvedValue({ ...admin, authVersion: 3 });
+
+      await expect(
+        deviceService.confirmLoginVerification(loginToken, '123456'),
+      ).rejects.toMatchObject({
+        response: { code: 'AUTH_INVALID_LOGIN_TOKEN' },
+      });
+      expect(twoFactorService.confirmLoginVerification).not.toHaveBeenCalled();
+      expect(twoFactorService.trustDevice).not.toHaveBeenCalled();
+      expect(refreshToken.create).not.toHaveBeenCalled();
+    });
   });
 
   describe('refresh', () => {
@@ -841,6 +889,18 @@ describe('AuthService', () => {
     it('정상 회원이면 통과한다', async () => {
       await expect(service.assertUserActive(1)).resolves.toBeUndefined();
       expect(findById).toHaveBeenCalledWith(1);
+    });
+
+    it('관리자 비밀번호 재설정 전후에 발급된 토큰을 인증 버전으로 구분한다', async () => {
+      findById.mockResolvedValue({ ...user, role: 'ADMIN', authVersion: 2 });
+
+      await expect(service.assertUserActive(1)).rejects.toMatchObject({
+        response: { code: 'AUTH_TOKEN_EXPIRED' },
+      });
+      await expect(service.assertUserActive(1, 1)).rejects.toMatchObject({
+        response: { code: 'AUTH_TOKEN_EXPIRED' },
+      });
+      await expect(service.assertUserActive(1, 2)).resolves.toBeUndefined();
     });
 
     it.each([
@@ -1114,13 +1174,29 @@ describe('AuthService', () => {
       ).resolves.toBeUndefined();
     });
 
-    it('새 비밀번호를 설정하면 임시 비밀번호 상태를 풀고 세션을 모두 만료한다', async () => {
+    it('새 비밀번호 설정과 세션 무효화를 한 트랜잭션에서 처리한다', async () => {
       findById.mockResolvedValue(admin());
       passwordResetToken.findUnique.mockResolvedValue(savedToken());
 
       await service.resetAdminPassword('reset-token', 'motuadmin9!');
 
-      expect(changePassword).toHaveBeenCalledWith(1, 'motuadmin9!');
+      expect(authTx.user.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 1,
+          role: 'ADMIN',
+          userStatus: 'ACTIVE',
+          password: expect.any(String),
+          authVersion: 0,
+        },
+        data: {
+          password: expect.stringMatching(/^\$argon2/),
+          authVersion: { increment: 1 },
+        },
+      });
+      expect(passwordResetToken.updateMany).toHaveBeenCalledWith({
+        where: { id: 30, usedAt: null, expiresAt: { gt: expect.any(Date) } },
+        data: { usedAt: expect.any(Date) },
+      });
       expect(adminProfile.updateMany).toHaveBeenCalledWith({
         where: { userId: 1, passwordChangeRequired: true },
         data: { passwordChangeRequired: false },
@@ -1129,7 +1205,21 @@ describe('AuthService', () => {
         where: { userId: 1, revokedAt: null },
         data: { revokedAt: expect.any(Date) },
       });
-      expect(twoFactorService.forgetDevices).toHaveBeenCalledWith(1);
+      expect(twoFactorService.forgetDevices).toHaveBeenCalledWith(1, authTx);
+    });
+
+    it('이미 사용한 링크는 관리자 세션을 만료시키지 않는다', async () => {
+      findById.mockResolvedValue(admin());
+      passwordResetToken.findUnique.mockResolvedValue(savedToken());
+      passwordResetToken.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.resetAdminPassword('reset-token', 'motuadmin9!'),
+      ).rejects.toMatchObject({
+        response: { code: 'AUTH_INVALID_PASSWORD_RESET_TOKEN' },
+      });
+      expect(refreshToken.updateMany).not.toHaveBeenCalled();
+      expect(twoFactorService.forgetDevices).not.toHaveBeenCalled();
     });
 
     it('정지된 관리자는 링크가 있어도 재설정할 수 없다', async () => {
@@ -1139,7 +1229,7 @@ describe('AuthService', () => {
       await expect(
         service.resetAdminPassword('reset-token', 'motuadmin9!'),
       ).rejects.toMatchObject({ response: { code: 'AUTH_ACCOUNT_BLOCKED' } });
-      expect(changePassword).not.toHaveBeenCalled();
+      expect(authTx.user.updateMany).not.toHaveBeenCalled();
     });
 
     it('회원 링크는 관리자 API에서 쓸 수 없다', async () => {

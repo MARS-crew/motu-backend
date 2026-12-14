@@ -2,8 +2,7 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService, TokenExpiredError } from '@nestjs/jwt';
-import { verify } from 'argon2';
-import { AuthUser } from '../../common/auth/auth-user.type.js';
+import { hash, verify } from 'argon2';
 import { BusinessException } from '../../common/exceptions/business.exception.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { adminDisplayName } from '../../common/utils/admin-display-name.js';
@@ -148,7 +147,7 @@ export class AuthService {
       ) {
         return {
           verificationRequired: true,
-          loginToken: await this.signLoginToken(user.id, deviceIdHash),
+          loginToken: await this.signLoginToken(user, deviceIdHash),
           loginTokenExpiresIn: LOGIN_TOKEN_TTL,
           ...this.twoFactorService.loginMethod(user),
         };
@@ -180,6 +179,7 @@ export class AuthService {
       user.id,
       deviceIdHash,
       client.userAgent,
+      user.authVersion,
     );
     return this.completeLogin(user, client);
   }
@@ -206,7 +206,7 @@ export class AuthService {
     // 관리자 성공 이력은 세션 저장과 같은 트랜잭션에 남겨, 토큰 발급이 실패하면 함께 취소한다.
     const { accessToken, accessTokenExpiresIn, refreshToken } =
       await this.issueTokens(
-        { userId: user.id, role: user.role },
+        user,
         user.role === Role.ADMIN
           ? (tx) => this.adminLoginHistories.recordSuccess(user.id, client, tx)
           : undefined,
@@ -285,11 +285,7 @@ export class AuthService {
     this.assertLoginAllowed(user);
 
     // 세션 교체와 기기 연결 이동을 같은 트랜잭션으로 처리한다.
-    return this.issueTokens(
-      { userId: user.id, role: user.role },
-      undefined,
-      saved.id,
-    );
+    return this.issueTokens(user, undefined, saved.id);
   }
 
   async logout(refreshToken: string): Promise<void> {
@@ -300,8 +296,11 @@ export class AuthService {
   }
 
   /** 비밀번호 변경 등으로 모든 기기에서 로그아웃시킬 때 쓴다. */
-  async revokeAllSessions(userId: number): Promise<void> {
-    await this.prisma.refreshToken.updateMany({
+  async revokeAllSessions(
+    userId: number,
+    tx: Prisma.TransactionClient = this.prisma,
+  ): Promise<void> {
+    await tx.refreshToken.updateMany({
       where: { userId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
@@ -494,25 +493,68 @@ export class AuthService {
       throw new BusinessException(AuthErrors.SAME_AS_CURRENT_PASSWORD);
     }
 
-    // 같은 링크로 동시에 요청해도 한 번만 처리한다.
-    const { count } = await this.prisma.passwordResetToken.updateMany({
-      where: { id: saved.id, usedAt: null },
-      data: { usedAt: new Date() },
+    if (role === Role.ADMIN) {
+      await this.applyAdminPasswordReset(user, saved.id, newPassword);
+      return;
+    }
+
+    await this.consumePasswordResetToken(saved.id);
+    await this.usersService.changePassword(user.id, newPassword);
+    await this.revokeAllSessions(user.id);
+    // 비밀번호를 바꾸면 모든 기기에서 다시 새 기기 확인을 받는다.
+    await this.twoFactorService.forgetDevices(user.id);
+  }
+
+  private async applyAdminPasswordReset(
+    user: User,
+    resetTokenId: number,
+    newPassword: string,
+  ): Promise<void> {
+    const password = await hash(newPassword);
+    await this.prisma.$transaction(async (tx) => {
+      // 재설정과 세션 발급을 같은 회원 행에서 직렬화한다.
+      const { count } = await tx.user.updateMany({
+        where: {
+          id: user.id,
+          role: Role.ADMIN,
+          userStatus: UserStatus.ACTIVE,
+          password: user.password,
+          authVersion: user.authVersion,
+        },
+        data: { password, authVersion: { increment: 1 } },
+      });
+      if (count === 0) {
+        const current = await tx.user.findUnique({
+          where: { id: user.id },
+          select: { userStatus: true },
+        });
+        if (current) this.assertLoginAllowed(current);
+        throw new BusinessException(AuthErrors.INVALID_PASSWORD_RESET_TOKEN);
+      }
+
+      await this.consumePasswordResetToken(resetTokenId, tx);
+      await tx.adminProfile.updateMany({
+        where: { userId: user.id, passwordChangeRequired: true },
+        data: { passwordChangeRequired: false },
+      });
+      await this.revokeAllSessions(user.id, tx);
+      await this.twoFactorService.forgetDevices(user.id, tx);
+    });
+  }
+
+  /** 같은 링크로 동시에 요청해도 한 번만 처리한다. */
+  private async consumePasswordResetToken(
+    id: number,
+    tx: Prisma.TransactionClient = this.prisma,
+  ): Promise<void> {
+    const now = new Date();
+    const { count } = await tx.passwordResetToken.updateMany({
+      where: { id, usedAt: null, expiresAt: { gt: now } },
+      data: { usedAt: now },
     });
     if (count === 0) {
       throw new BusinessException(AuthErrors.INVALID_PASSWORD_RESET_TOKEN);
     }
-
-    await this.usersService.changePassword(user.id, newPassword);
-    if (role === Role.ADMIN) {
-      await this.prisma.adminProfile.updateMany({
-        where: { userId: user.id, passwordChangeRequired: true },
-        data: { passwordChangeRequired: false },
-      });
-    }
-    await this.revokeAllSessions(user.id);
-    // 비밀번호를 바꾸면 모든 기기에서 다시 새 기기 확인을 받는다.
-    await this.twoFactorService.forgetDevices(user.id);
   }
 
   /** 회원 링크는 회원 API에서만, 관리자 링크는 관리자 API에서만 쓸 수 있다. */
@@ -532,14 +574,17 @@ export class AuthService {
 
   /**
    * 로그인한 회원이 계속 이용할 수 있는 상태인지 확인한다. 인증 Guard가 요청마다 호출한다.
-   * Access 토큰을 받은 뒤 잠기거나 정지된 회원을 막기 위해서다.
+   * 계정 상태와 Access 토큰이 발급된 인증 버전을 검사한다.
    */
-  async assertUserActive(userId: number): Promise<void> {
+  async assertUserActive(userId: number, authVersion = 0): Promise<void> {
     const user = await this.usersService.findById(userId);
     if (!user) {
       throw new BusinessException(AuthErrors.UNAUTHORIZED);
     }
     this.assertLoginAllowed(user);
+    if (user.authVersion !== authVersion) {
+      throw new BusinessException(AuthErrors.TOKEN_EXPIRED);
+    }
   }
 
   /** 관리자 상태 변경에서 정지로 바꾼 가장 최근 기록. 기록이 없으면 둘 다 null이다. */
@@ -572,13 +617,14 @@ export class AuthService {
 
   /** @param onIssued 세션 저장과 같은 트랜잭션에서 함께 처리할 작업 (관리자 로그인 성공 이력) */
   private async issueTokens(
-    user: AuthUser,
+    user: Pick<User, 'id' | 'role' | 'authVersion'>,
     onIssued?: (tx: Prisma.TransactionClient) => Promise<void>,
     rotatingTokenId?: number,
   ): Promise<RefreshTokenResDto> {
     const accessToken = await this.jwtService.signAsync({
-      sub: user.userId,
+      sub: user.id,
       role: user.role,
+      authVersion: user.authVersion,
     });
     const refreshToken = randomBytes(REFRESH_TOKEN_BYTES).toString('base64url');
     const refreshDays = this.config.get('JWT_REFRESH_EXPIRES_IN_DAYS', {
@@ -587,22 +633,31 @@ export class AuthService {
 
     await this.prisma.$transaction(async (tx) => {
       // 탈퇴 처리와 세션 발급이 같은 회원 행을 기준으로 순서대로 실행된다.
-      const [current] = await tx.$queryRaw<Pick<User, 'userStatus'>[]>`
-        SELECT user_status::text AS "userStatus"
+      const [current] = await tx.$queryRaw<
+        Pick<User, 'userStatus' | 'authVersion'>[]
+      >`
+        SELECT user_status::text AS "userStatus", auth_version AS "authVersion"
         FROM users
-        WHERE user_id = ${user.userId}
+        WHERE user_id = ${user.id}
         FOR NO KEY UPDATE
       `;
       if (!current) {
         throw new BusinessException(AuthErrors.UNAUTHORIZED);
       }
       this.assertLoginAllowed(current);
+      if (current.authVersion !== user.authVersion) {
+        throw new BusinessException(
+          rotatingTokenId === undefined
+            ? AuthErrors.INVALID_CREDENTIALS
+            : AuthErrors.INVALID_REFRESH_TOKEN,
+        );
+      }
 
       if (rotatingTokenId !== undefined) {
         const { count } = await tx.refreshToken.updateMany({
           where: {
             id: rotatingTokenId,
-            userId: user.userId,
+            userId: user.id,
             revokedAt: null,
             expiresAt: { gt: new Date() },
           },
@@ -614,14 +669,14 @@ export class AuthService {
       }
       const issued = await tx.refreshToken.create({
         data: {
-          userId: user.userId,
+          userId: user.id,
           tokenHash: this.hashToken(refreshToken),
           expiresAt: new Date(Date.now() + refreshDays * DAY_MS),
         },
       });
       if (rotatingTokenId !== undefined) {
         await tx.pushInstallation.updateMany({
-          where: { refreshTokenId: rotatingTokenId, userId: user.userId },
+          where: { refreshTokenId: rotatingTokenId, userId: user.id },
           data: { refreshTokenId: issued.id },
         });
       }
@@ -640,9 +695,17 @@ export class AuthService {
   /**
    * 새 기기 확인용 로그인 토큰. Access 토큰과 서명 키를 분리해 일반 API에 쓸 수 없게 한다.
    */
-  private signLoginToken(userId: number, deviceIdHash: string) {
+  private signLoginToken(
+    user: Pick<User, 'id' | 'authVersion'>,
+    deviceIdHash: string,
+  ) {
     return this.jwtService.signAsync(
-      { sub: userId, did: deviceIdHash, purpose: LOGIN_TOKEN_PURPOSE },
+      {
+        sub: user.id,
+        did: deviceIdHash,
+        purpose: LOGIN_TOKEN_PURPOSE,
+        authVersion: user.authVersion,
+      },
       { secret: this.loginTokenSecret(), expiresIn: LOGIN_TOKEN_TTL },
     );
   }
@@ -651,7 +714,12 @@ export class AuthService {
   private async verifyLoginToken(
     loginToken: string,
   ): Promise<{ user: User; deviceIdHash: string }> {
-    let payload: { sub?: unknown; did?: unknown; purpose?: unknown };
+    let payload: {
+      sub?: unknown;
+      did?: unknown;
+      purpose?: unknown;
+      authVersion?: unknown;
+    };
     try {
       payload = await this.jwtService.verifyAsync(loginToken, {
         secret: this.loginTokenSecret(),
@@ -674,7 +742,7 @@ export class AuthService {
     }
 
     const user = await this.usersService.findById(payload.sub);
-    if (!user) {
+    if (!user || user.authVersion !== (payload.authVersion ?? 0)) {
       throw new BusinessException(AuthErrors.INVALID_LOGIN_TOKEN);
     }
     this.assertLoginAllowed(user);

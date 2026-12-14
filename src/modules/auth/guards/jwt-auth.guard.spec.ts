@@ -57,7 +57,7 @@ describe('JwtAuthGuard', () => {
 
       await guard.canActivate(contextWith(request));
 
-      expect(assertUserActive).toHaveBeenCalledWith(1);
+      expect(assertUserActive).toHaveBeenCalledWith(1, 0);
       expect(request).toMatchObject({ user: { userId: 1, role: 'USER' } });
     });
 
@@ -81,13 +81,13 @@ describe('JwtAuthGuard', () => {
   });
 
   it('유효한 토큰이면 request.user에 사용자 정보를 넣는다', async () => {
-    verifyAsync.mockResolvedValue({ sub: 1, role: 'ADMIN' });
+    verifyAsync.mockResolvedValue({ sub: 1, role: 'ADMIN', authVersion: 2 });
     const request = { headers: { authorization: 'Bearer valid' } };
 
     await guard.canActivate(contextWith(request));
 
     expect(verifyAsync).toHaveBeenCalledWith('valid');
-    expect(assertUserActive).toHaveBeenCalledWith(1);
+    expect(assertUserActive).toHaveBeenCalledWith(1, 2);
     expect(request).toMatchObject({ user: { userId: 1, role: 'ADMIN' } });
   });
 
