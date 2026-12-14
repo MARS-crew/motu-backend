@@ -12,11 +12,13 @@ import { AuthService } from '../auth.service.js';
 interface AccessTokenPayload {
   sub: number;
   role: Role;
+  authVersion?: number;
 }
 
 /**
  * 전역 Guard. `@Public()`이 없는 API는 `Authorization: Bearer <accessToken>`이 있어야 통과한다.
- * 토큰이 유효해도 잠김·정지 회원이면 막는다. `@OptionalAuth()` API는 토큰이 없을 때만 비회원으로 통과시킨다.
+ * 잠김·정지 계정과 관리자 비밀번호 재설정 전에 발급한 토큰은 막는다.
+ * `@OptionalAuth()` API는 토큰이 없을 때만 비회원으로 통과시킨다.
  */
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -57,7 +59,11 @@ export class JwtAuthGuard implements CanActivate {
       );
     }
 
-    await this.authService.assertUserActive(payload.sub);
+    // 인증 버전이 추가되기 전에 발급한 토큰은 최초 버전(0)으로 처리한다.
+    await this.authService.assertUserActive(
+      payload.sub,
+      payload.authVersion ?? 0,
+    );
     request.user = { userId: payload.sub, role: payload.role };
     return true;
   }
