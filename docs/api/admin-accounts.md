@@ -23,16 +23,16 @@
 
 ## 관리자 접속 이력
 
-화면 ADM-AUTH-01, 01-01, 01-E01. 로그인 API(`POST /api/auth/login`, 새 기기 확인 `.../login/verifications/confirm`)가 저장합니다. 조회 API는 아직 없습니다.
+화면 ADM-AUTH-01, 01-01, 01-E01. [로그인 API](auth.md#로그인)가 저장합니다. 조회 API는 아직 없습니다.
 
-- 아이디가 관리자 계정일 때만 남깁니다. 없는 아이디는 관리자 시도인지 알 수 없어 남기지 않습니다. 회원 로그인도 남기지 않습니다.
+- 관리자 계정의 로그인 시도와 관리자 로그인에서 차단된 일반 회원의 시도를 남깁니다. 일반 회원의 비밀번호가 맞으면 `NOT_ADMIN`을 저장한 뒤 `403 AUTH_FORBIDDEN`을 반환합니다. 아이디가 없거나 일반 회원이 앱의 공용 로그인 경로를 사용하는 경우에는 이력을 생성하지 않습니다.
 - 성공은 토큰을 발급할 때 남깁니다. 새 기기 확인이 필요하면 비밀번호 확인 단계가 아니라 확인을 마칠 때 남깁니다.
 
 | `admin_login_histories` 컬럼 | 값 |
 |---|---|
-| `admin_id` | 관리자 user_id |
+| `admin_id` | 로그인 시도 계정의 `users.user_id` (Prisma의 `userId`) |
 | `result` | `SUCCESS` / `FAILURE` |
-| `failure_reason` | 실패일 때만. `INVALID_PASSWORD`(5회째 오류로 잠긴 경우 포함) / `ACCOUNT_LOCKED` / `ACCOUNT_BLOCKED` / `ACCOUNT_WITHDRAWN` |
+| `failure_reason` | 실패일 때만. `INVALID_PASSWORD`(5회째 오류로 잠긴 경우 포함) / `ACCOUNT_LOCKED` / `ACCOUNT_BLOCKED` / `ACCOUNT_WITHDRAWN` / `NOT_ADMIN` |
 | `ip_address` | 접속 IP. 프록시를 거치면 `X-Forwarded-For` 맨 앞 값 |
 | `user_agent` | 접속 기기 (User-Agent, 255자까지) |
 | `create_date` | 시도 일시 |
