@@ -6,8 +6,8 @@
 
 | 항목 | 내용 |
 |------|------|
-| 화면 | USR-AUTH-001, 001-E01, 001-M01 |
-| API | `POST /api/auth/login` |
+| 화면 | USR-AUTH-001, 001-E01, 001-M01, ADM-AUTH-01 |
+| API | 공용 `POST /api/auth/login`, 관리자 전용 `POST /api/auth/admin/login` |
 | 로그인 | 불필요 |
 | 요청 | `loginId`, `password`, `deviceId`(선택, [새 기기 확인](#새-기기-확인)) |
 | 응답 | `verificationRequired: false`, `accessToken`, `accessTokenExpiresIn`(초), `refreshToken`, `passwordChangeRequired`(관리자만), `user { userId, loginId, nickname, role }`. 관리자의 `nickname`은 관리자명(없으면 닉네임, 그것도 없으면 아이디) |
@@ -21,13 +21,15 @@
 | 403 `AUTH_ACCOUNT_BLOCKED` | 정지된 계정 | 정지 안내 (문의하기 안내) |
 | 403 `AUTH_ACCOUNT_BLOCKED` + `details { reason, blockedDate }` | 정지된 **관리자**이고 비밀번호가 맞음 | 관리자 정지 안내(ADM-AUTH-01-E01)에 정지 사유·처리일 표시 |
 | 403 `AUTH_ADMIN_ACCOUNT_WITHDRAWN` | 탈퇴한 **관리자** (비밀번호와 관계없음) | 관리자 접근 차단(ADM-AUTH-01-E01)의 탈퇴 계정 안내 |
+| 403 `AUTH_FORBIDDEN` | 비밀번호가 맞는 일반 회원이 관리자 로그인 | 관리자 접근 권한 없음 안내 |
 
 - 로그인에 성공하면 실패 횟수는 0으로 초기화됩니다. 새 기기 확인이 필요하면 확인을 마칠 때 초기화합니다.
 - 관리자 로그인이면 `passwordChangeRequired`를 함께 내려줍니다. `true`면 임시 비밀번호 상태이므로 바로 [관리자 비밀번호 변경](admin-accounts.md) 화면으로 보냅니다. 회원 로그인에는 이 필드가 없습니다.
 - 잠긴 계정은 비밀번호 재설정으로 풀리지 않습니다.
 - 정지된 관리자는 **비밀번호가 맞을 때만** `details`에 정지 사유(`reason`)와 처리일(`blockedDate`)을 줍니다. 아이디만으로 사유를 볼 수 없게 하려는 것이고, 비밀번호가 틀리면 `details` 없이 정지 코드만 주고 실패 횟수를 셉니다(상태는 정지 그대로). 5회가 차면 맞는 비밀번호여도 `details`를 주지 않으며, 정상으로 되돌리면 횟수가 초기화됩니다. 사유·처리일은 [관리자 계정 상태 변경](admin-accounts.md#관리자-계정-상태-변경)에서 정지로 바꾼 가장 최근 기록이며, 기록이 없으면 둘 다 `null`입니다. 회원 정지에는 `details`가 없습니다.
 - 탈퇴한 관리자는 정지·잠금처럼 비밀번호와 관계없이 `AUTH_ADMIN_ACCOUNT_WITHDRAWN`을 줍니다. 지금은 관리자 상태 변경이 정상·정지만 있어 관리자가 탈퇴 상태가 되는 화면은 없습니다. 회원 탈퇴는 아이디가 바뀌어 없는 아이디와 같은 `AUTH_INVALID_CREDENTIALS`입니다.
-- 관리자 계정 아이디로 들어온 로그인은 성공·실패를 [관리자 접속 이력](admin-accounts.md#관리자-접속-이력)에 남깁니다. 응답은 회원 로그인과 같습니다.
+- 관리자 웹은 `POST /api/auth/admin/login`을 사용할 수 있습니다. 기존 관리자 웹처럼 공용 경로를 호출하면 서버는 `Origin`이 `ADMIN_WEB_ORIGINS`에 있는 요청을 동일하게 처리합니다. 값은 스킴과 포트를 포함한 origin을 쉼표로 구분하며 기본값은 `https://motu-frontend-admin.vercel.app`입니다.
+- 관리자 계정의 로그인 성공·실패와 관리자 로그인에서 일반 회원을 차단한 결과를 [관리자 접속 이력](admin-accounts.md#관리자-접속-이력)에 남깁니다. 일반 회원은 관리자 로그인에서 기기 확인과 세션 발급 전에 차단됩니다.
 - 잠금·정지 계정은 일반 로그인 대신 [제한 계정 1:1 문의](inquiries.md)의 본인 확인 API로 문의 전용 토큰을 받아 문의를 접수할 수 있습니다. 일반 로그인 토큰을 발급하거나 계정을 해제하지 않습니다.
 
 ## 새 기기 확인
@@ -56,6 +58,7 @@
 |------|------|------|
 | 401 `AUTH_INVALID_LOGIN_TOKEN` | `loginToken`이 만료(10분)되었거나 잘못됨 | 로그인 화면으로 |
 | 403 `AUTH_ACCOUNT_LOCKED` / `AUTH_ACCOUNT_BLOCKED` | 확인 도중 잠기거나 정지됨 | 로그인과 같음 |
+| 403 `AUTH_FORBIDDEN` | 일반 회원의 새 기기 확인을 관리자 웹에서 요청 | 관리자 접근 권한 없음 안내 |
 | 400 `BAD_REQUEST` | `loginToken` 없음, 인증번호 6자리 아님 | 입력칸 오류 |
 | 400 `VERIFICATION_CODE_MISMATCH` + `details { remainingAttempts }` | 오입력 | 남은 횟수 표시 |
 | 400 `VERIFICATION_EXPIRED` | 인증번호 5분 지남 | 만료 상태, [인증번호 다시 받기] |
