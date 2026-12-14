@@ -42,7 +42,7 @@ export function passwordResetOpenPage(
       'MOTU 비밀번호 재설정',
       `<p>MOTU 앱에서 비밀번호 재설정 화면을 엽니다.</p>
 <p><a class="button" href="${href}">앱에서 열기</a></p>
-<p class="hint">앱이 열리지 않으면 MOTU 앱이 설치되어 있는지 확인해 주세요. 링크는 30분 동안 한 번만 쓸 수 있습니다.</p>
+<p class="hint">앱이 열리지 않으면 MOTU 앱이 설치되어 있는지 확인해 주세요. 링크는 10분 동안 한 번만 쓸 수 있습니다.</p>
 <script>window.location.replace(${JSON.stringify(url.toString()).replace(/</g, '\\u003c')});</script>`,
     ),
   };

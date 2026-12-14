@@ -1,8 +1,8 @@
 /** Refresh 토큰 원문 길이 (바이트). base64url로 인코딩해 내려준다. */
 export const REFRESH_TOKEN_BYTES = 32;
 
-/** 비밀번호 재설정 링크 유효시간 */
-export const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
+/** 비밀번호 재설정 링크 유효시간 (USR-AUTH-07, USR-AUTH-08) */
+export const PASSWORD_RESET_TTL_MS = 10 * 60 * 1000;
 
 /** 관리자 비밀번호 재설정 링크 유효시간 (ADM-AUTH-02) */
 export const ADMIN_PASSWORD_RESET_TTL_MS = 10 * 60 * 1000;
