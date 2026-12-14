@@ -138,6 +138,8 @@ describe('AuthService', () => {
 
       expect(recordLoginSuccess).toHaveBeenCalledWith(1);
       expect(signAsync).toHaveBeenCalledWith({ sub: 1, role: 'USER' });
+      expect(adminLoginHistories.recordFailure).not.toHaveBeenCalled();
+      expect(adminLoginHistories.recordSuccess).not.toHaveBeenCalled();
       expect(result).toMatchObject({
         accessToken: 'access-token',
         accessTokenExpiresIn: 900,
@@ -270,6 +272,50 @@ describe('AuthService', () => {
 
     beforeEach(() => {
       adminProfile.findUnique.mockResolvedValue(null);
+    });
+
+    it('관리자 로그인에서 일반 회원의 시도를 차단하고 기기 확인이나 토큰 발급 전에 이력을 남긴다', async () => {
+      await expect(
+        service.login(
+          {
+            loginId: 'motuuser',
+            password: 'motuuser1!',
+            deviceId: '3f2b8c1e-6a4d-4e2f-9b7a-1c5d8e9f0a12',
+          },
+          client,
+          true,
+        ),
+      ).rejects.toMatchObject({
+        status: 403,
+        response: { code: 'AUTH_FORBIDDEN' },
+      });
+
+      expect(adminLoginHistories.recordFailure).toHaveBeenCalledExactlyOnceWith(
+        1,
+        'NOT_ADMIN',
+        client,
+      );
+      expect(adminLoginHistories.recordSuccess).not.toHaveBeenCalled();
+      expect(twoFactorService.useTrustedDevice).not.toHaveBeenCalled();
+      expect(refreshToken.create).not.toHaveBeenCalled();
+      expect(recordLoginSuccess).not.toHaveBeenCalled();
+    });
+
+    it('관리자 로그인에서도 비밀번호가 틀리면 역할을 노출하지 않는다', async () => {
+      recordLoginFailure.mockResolvedValue({ failCount: 1, locked: false });
+
+      await expect(
+        service.login({ loginId: 'motuuser', password: 'wrong' }, client, true),
+      ).rejects.toMatchObject({
+        status: 401,
+        response: { code: 'AUTH_INVALID_CREDENTIALS' },
+      });
+
+      expect(adminLoginHistories.recordFailure).toHaveBeenCalledExactlyOnceWith(
+        1,
+        'INVALID_PASSWORD',
+        client,
+      );
     });
 
     it('관리자 로그인에 성공하면 성공 이력을 남긴다', async () => {
@@ -641,6 +687,33 @@ describe('AuthService', () => {
         client,
         authTx,
       );
+    });
+
+    it('일반 회원의 로그인 토큰을 관리자 웹에서 확인하면 인증번호를 소비하지 않고 차단 이력을 남긴다', async () => {
+      twoFactorService.useTrustedDevice.mockResolvedValue(false);
+      const { loginToken } = (await login()) as { loginToken: string };
+      const client = { ipAddress: '203.0.113.7', userAgent: 'Mozilla/5.0' };
+
+      await expect(
+        deviceService.confirmLoginVerification(
+          loginToken,
+          '123456',
+          client,
+          true,
+        ),
+      ).rejects.toMatchObject({
+        status: 403,
+        response: { code: 'AUTH_FORBIDDEN' },
+      });
+
+      expect(adminLoginHistories.recordFailure).toHaveBeenCalledExactlyOnceWith(
+        1,
+        'NOT_ADMIN',
+        client,
+      );
+      expect(twoFactorService.confirmLoginVerification).not.toHaveBeenCalled();
+      expect(twoFactorService.trustDevice).not.toHaveBeenCalled();
+      expect(refreshToken.create).not.toHaveBeenCalled();
     });
 
     it('인증번호가 틀리면 기기를 신뢰하지 않는다', async () => {
