@@ -14,13 +14,13 @@ export class AdminLoginHistoriesService {
 
   /** @param tx 세션 발급과 함께 롤백되도록 로그인 트랜잭션을 넘긴다. */
   async recordSuccess(
-    adminId: number,
+    userId: number,
     client: ClientInfo = {},
     tx: Prisma.TransactionClient = this.prisma,
   ): Promise<void> {
     await tx.adminLoginHistory.create({
       data: {
-        adminId,
+        userId,
         result: AdminLoginResult.SUCCESS,
         ipAddress: client.ipAddress ?? null,
         userAgent: client.userAgent ?? null,
@@ -29,13 +29,13 @@ export class AdminLoginHistoriesService {
   }
 
   async recordFailure(
-    adminId: number,
+    userId: number,
     failureReason: AdminLoginFailureReason,
     client: ClientInfo = {},
   ): Promise<void> {
     await this.prisma.adminLoginHistory.create({
       data: {
-        adminId,
+        userId,
         result: AdminLoginResult.FAILURE,
         failureReason,
         ipAddress: client.ipAddress ?? null,
