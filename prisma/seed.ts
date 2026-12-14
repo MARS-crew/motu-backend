@@ -337,7 +337,8 @@ const seedNotices = [
   {
     type: NoticeType.ALL,
     title: '[게시 예정] 신규 기능 업데이트 안내',
-    daysAgo: -3,
+    // 며칠 뒤로 두면 그날이 지나 목록에 나오므로 충분히 먼 미래(약 100년 뒤)로 둔다.
+    daysAgo: -36_500,
     content: '아직 게시 전이라 목록에 나오지 않아야 하는 공지입니다.',
   },
 ];
