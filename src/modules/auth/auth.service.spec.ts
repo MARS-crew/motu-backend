@@ -980,6 +980,21 @@ describe('AuthService', () => {
       });
     });
 
+    it('링크는 10분 동안 유효하다 (USR-AUTH-07)', async () => {
+      const before = Date.now();
+
+      await service.requestPasswordReset('motuuser', 'user@motu.test');
+
+      const { text } = sendMail.mock.calls[0][0] as { text: string };
+      expect(text).toContain('10분');
+      const { data } = passwordResetToken.create.mock.calls[0][0] as {
+        data: { expiresAt: Date };
+      };
+      const ttl = data.expiresAt.getTime() - before;
+      expect(ttl).toBeGreaterThan(9 * 60_000);
+      expect(ttl).toBeLessThanOrEqual(10 * 60_000 + 1_000);
+    });
+
     it.each([
       ['이메일이 다르면', { email: 'other@motu.test' }],
       ['잠긴 계정이면', { userStatus: 'LOCKED' }],
