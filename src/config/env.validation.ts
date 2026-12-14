@@ -71,6 +71,10 @@ export class EnvironmentVariables {
   @IsString()
   CORS_ORIGINS?: string;
 
+  /** 공용 로그인 경로에서 관리자 웹 요청으로 처리할 origin 목록 (쉼표로 구분). */
+  @IsString()
+  ADMIN_WEB_ORIGINS: string = 'https://motu-frontend-admin.vercel.app';
+
   /** PostgreSQL 접속 URL */
   @IsString()
   @IsNotEmpty()

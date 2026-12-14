@@ -20,7 +20,7 @@ describe('AdminLoginHistoriesService', () => {
 
     expect(create).toHaveBeenCalledWith({
       data: {
-        adminId: 3,
+        userId: 3,
         result: 'SUCCESS',
         ipAddress: '203.0.113.7',
         userAgent: 'Mozilla/5.0',
@@ -43,7 +43,7 @@ describe('AdminLoginHistoriesService', () => {
 
     expect(create).toHaveBeenCalledWith({
       data: {
-        adminId: 3,
+        userId: 3,
         result: 'FAILURE',
         failureReason: 'ACCOUNT_BLOCKED',
         ipAddress: null,

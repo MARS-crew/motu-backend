@@ -79,18 +79,20 @@ export class AuthService {
   /**
    * 비밀번호가 맞아도 신뢰하지 않은 기기(deviceId)면 토큰 대신 새 기기 확인용 로그인 토큰을 내려준다.
    * 실패 횟수 초기화와 최근 접속일 갱신은 로그인을 마칠 때 한다.
-   * 관리자 계정이면 시도 결과를 관리자 접속 이력에 남긴다. 없는 아이디는 관리자 시도인지 알 수 없어 남기지 않는다.
+   * 관리자 계정의 시도와 관리자 로그인에서 차단된 일반 회원의 시도를 관리자 접속 이력에 남긴다.
    */
   async login(
     dto: LoginReqDto,
     client: ClientInfo = {},
+    adminOnly = false,
   ): Promise<LoginResDto | LoginVerificationRequiredResDto> {
     const user = await this.usersService.findByLoginId(dto.loginId);
     if (!user) {
       throw new BusinessException(AuthErrors.INVALID_CREDENTIALS);
     }
+    const tracksAdminLogin = adminOnly || user.role === Role.ADMIN;
     const blockedReason = STATUS_FAILURE_REASONS[user.userStatus];
-    if (user.role === Role.ADMIN && blockedReason) {
+    if (tracksAdminLogin && blockedReason) {
       await this.recordAdminLoginFailure(user.id, blockedReason, client);
     }
     // 정지 관리자는 비밀번호가 맞을 때만 정지 사유·처리일을 알려 준다. 아이디만으로는 사유를 볼 수 없다.
@@ -121,7 +123,7 @@ export class AuthService {
       const { failCount, locked } = await this.usersService.recordLoginFailure(
         user.id,
       );
-      if (user.role === Role.ADMIN) {
+      if (tracksAdminLogin) {
         await this.recordAdminLoginFailure(
           user.id,
           AdminLoginFailureReason.INVALID_PASSWORD,
@@ -136,6 +138,8 @@ export class AuthService {
         maxFailCount: MAX_LOGIN_FAIL_COUNT,
       });
     }
+
+    await this.assertAdminLoginRole(user, adminOnly, client);
 
     if (dto.deviceId) {
       const deviceIdHash = hashDeviceId(dto.deviceId);
@@ -167,8 +171,10 @@ export class AuthService {
     loginToken: string,
     code: string,
     client: ClientInfo = {},
+    adminOnly = false,
   ): Promise<LoginResDto> {
     const { user, deviceIdHash } = await this.verifyLoginToken(loginToken);
+    await this.assertAdminLoginRole(user, adminOnly, client);
     await this.twoFactorService.confirmLoginVerification(user, code);
     await this.twoFactorService.trustDevice(
       user.id,
@@ -176,6 +182,20 @@ export class AuthService {
       client.userAgent,
     );
     return this.completeLogin(user, client);
+  }
+
+  private async assertAdminLoginRole(
+    user: Pick<User, 'id' | 'role'>,
+    adminOnly: boolean,
+    client: ClientInfo,
+  ): Promise<void> {
+    if (!adminOnly || user.role === Role.ADMIN) return;
+    await this.recordAdminLoginFailure(
+      user.id,
+      AdminLoginFailureReason.NOT_ADMIN,
+      client,
+    );
+    throw new BusinessException(AuthErrors.FORBIDDEN);
   }
 
   private async completeLogin(
@@ -218,15 +238,15 @@ export class AuthService {
    * 관리자 로그인 실패 이력을 남긴다. 이력 저장에 실패해도 원래 인증 오류 응답이 바뀌지 않도록 로그만 남긴다.
    */
   private async recordAdminLoginFailure(
-    adminId: number,
+    userId: number,
     reason: AdminLoginFailureReason,
     client: ClientInfo,
   ): Promise<void> {
     try {
-      await this.adminLoginHistories.recordFailure(adminId, reason, client);
+      await this.adminLoginHistories.recordFailure(userId, reason, client);
     } catch (error) {
       this.logger.error(
-        `관리자 접속 이력 저장 실패: adminId=${adminId}, reason=${reason}`,
+        `관리자 접속 이력 저장 실패: userId=${userId}, reason=${reason}`,
         error instanceof Error ? error.stack : String(error),
       );
     }

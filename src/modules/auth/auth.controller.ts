@@ -9,6 +9,7 @@ import {
   Req,
   Res,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   ApiBadRequestResponse,
   ApiBody,
@@ -26,6 +27,7 @@ import {
 import type { Request, Response } from 'express';
 import { Public } from '../../common/auth/public.decorator.js';
 import { clientInfo } from '../../common/utils/client-info.js';
+import { EnvironmentVariables } from '../../config/env.validation.js';
 import { AuthService } from './auth.service.js';
 import { ConfirmLoginIdVerificationReqDto } from './dto/req/confirm-login-id-verification-req.dto.js';
 import { ConfirmLoginVerificationReqDto } from './dto/req/confirm-login-verification-req.dto.js';
@@ -51,7 +53,10 @@ import { VerifyPasswordResetResDto } from './dto/res/verify-password-reset-res.d
 @Public()
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly config: ConfigService<EnvironmentVariables, true>,
+  ) {}
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
@@ -90,7 +95,36 @@ export class AuthController {
     @Body() dto: LoginReqDto,
     @Req() request: Request,
   ): Promise<LoginResDto | LoginVerificationRequiredResDto> {
-    return this.authService.login(dto, clientInfo(request));
+    return this.authService.login(
+      dto,
+      clientInfo(request),
+      this.isAdminWebRequest(request),
+    );
+  }
+
+  @Post('admin/login')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: '관리자 로그인',
+    description:
+      '관리자 계정만 로그인할 수 있다. 가입한 일반 회원의 비밀번호가 맞아도 403 AUTH_FORBIDDEN으로 차단하며 관리자 접속 이력에 남긴다. 비밀번호 검증과 기기 확인 응답 계약은 공용 로그인 API와 같다.',
+  })
+  @ApiOkResponse({
+    schema: {
+      oneOf: [
+        { $ref: getSchemaPath(LoginResDto) },
+        { $ref: getSchemaPath(LoginVerificationRequiredResDto) },
+      ],
+    },
+  })
+  @ApiForbiddenResponse({
+    description: 'AUTH_FORBIDDEN / AUTH_ACCOUNT_LOCKED / AUTH_ACCOUNT_BLOCKED',
+  })
+  adminLogin(
+    @Body() dto: LoginReqDto,
+    @Req() request: Request,
+  ): Promise<LoginResDto | LoginVerificationRequiredResDto> {
+    return this.authService.login(dto, clientInfo(request), true);
   }
 
   @Post('login/verifications')
@@ -122,7 +156,17 @@ export class AuthController {
       dto.loginToken,
       dto.code,
       clientInfo(request),
+      this.isAdminWebRequest(request),
     );
+  }
+
+  private isAdminWebRequest(request: Request): boolean {
+    const origin = request.get('Origin');
+    if (!origin) return false;
+    return this.config
+      .get('ADMIN_WEB_ORIGINS', { infer: true })
+      .split(',')
+      .some((configuredOrigin) => configuredOrigin.trim() === origin);
   }
 
   @Post('refresh')
