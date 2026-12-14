@@ -1212,14 +1212,16 @@ enum AdminLoginFailureReason {
   ACCOUNT_BLOCKED
   /// 탈퇴 계정
   ACCOUNT_WITHDRAWN
+  /// 관리자 로그인에서 차단된 일반 회원
+  NOT_ADMIN
 
   @@map("admin_login_failure_reason")
 }
 
-/// 관리자 접속 이력 (ADM-AUTH-01). 관리자 계정 아이디로 들어온 로그인 시도를 남긴다. 수정·삭제하지 않는다.
+/// 관리자 접속 이력 (ADM-AUTH-01). 계정이 확인된 관리자 로그인 시도를 남긴다. 수정·삭제하지 않는다.
 model AdminLoginHistory {
   id            BigInt                   @id @default(autoincrement()) @map("login_history_id")
-  adminId       Int                      @map("admin_id")
+  userId        Int                      @map("admin_id")
   result        AdminLoginResult
   /// 실패일 때만 값이 있다.
   failureReason AdminLoginFailureReason? @map("failure_reason")
@@ -1228,10 +1230,10 @@ model AdminLoginHistory {
   userAgent     String?                  @map("user_agent") @db.VarChar(255)
   createDate    DateTime                 @default(now()) @map("create_date") @db.Timestamptz(3)
 
-  admin User @relation(fields: [adminId], references: [id])
+  user User @relation(fields: [userId], references: [id])
 
   @@index([createDate])
-  @@index([adminId, createDate])
+  @@index([userId, createDate])
   @@map("admin_login_histories")
 }
 
