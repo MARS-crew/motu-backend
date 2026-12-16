@@ -9,7 +9,7 @@ import { SmsSender } from './sms-sender.js';
 
 /**
  * BREVO_API_KEY와 SMS_SENDER가 모두 있으면 Brevo로 보내고, 없으면 서버 로그에 출력한다.
- * 어느 쪽이든 테스트 번호(010-0000-xxxx)는 보내지 않고 QA 확인 페이지용 보관함에 넣는다.
+ * 어느 쪽이든 테스트 번호(010-0000-xxxx)와 테스트 계정(@*.test)의 SMS는 보내지 않고 QA 확인 페이지용 보관함에 넣는다.
  */
 function createSmsSender(
   config: ConfigService<EnvironmentVariables, true>,
