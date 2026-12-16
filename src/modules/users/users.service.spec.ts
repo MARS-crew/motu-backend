@@ -251,6 +251,7 @@ describe('UsersService', () => {
         VerificationPurpose.CONTACT_PHONE_CHANGE,
         '01045678901',
         '6:01045678901',
+        'user@motu.test',
       );
       expect(invalidateOthers).toHaveBeenCalledWith(
         VerificationChannel.SMS,
