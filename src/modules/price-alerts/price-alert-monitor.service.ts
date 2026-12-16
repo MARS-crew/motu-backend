@@ -25,7 +25,8 @@ interface LockedAlertRow {
 
 /**
  * 체결을 보고 설정 가격에 도달한 지정가 알림을 울린다.
- * 직전 체결가와 이번 체결가 사이(양 끝 포함)에 설정 가격이 있으면 도달로 본다. 가격이 설정 가격을 건너뛰어도 울린다.
+ * 직전 체결가와 이번 체결가 사이에 설정 가격이 있으면 도달로 본다.
+ * 현재가에서 다시 켠 알림은 목표가에 머무는 체결과 목표가에서 벗어나는 체결을 건너뛴다.
  */
 @Injectable()
 export class PriceAlertMonitorService implements OnModuleInit, OnModuleDestroy {
@@ -71,6 +72,10 @@ export class PriceAlertMonitorService implements OnModuleInit, OnModuleDestroy {
           stockId: event.stockId,
           isActive: true,
           targetPrice: { gte: low, lte: high },
+          OR: [
+            { requiresPriceReentry: false },
+            { targetPrice: { not: previousPrice } },
+          ],
           // 감지가 체결 커밋 뒤에 돌아서, 그 사이 등록·수정한 알림은 이 체결로 울리지 않게 한다.
           modifiedDate: { lte: event.createDate },
         },
