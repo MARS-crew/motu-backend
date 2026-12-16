@@ -229,7 +229,8 @@ export class ListingReviewService {
           desiredPrice: dto.finalPrice,
           totalIssuedQuantity: dto.totalIssuedQuantity,
           desiredListingDate: dto.tradingStartAt,
-          evidenceDescription: evidence?.description,
+          evidenceDescription:
+            data.evidenceDescription?.trim() || evidence?.description,
         });
         const issues = [1, 2, 3, 4].flatMap((step) =>
           validateListingStepFields(step, checkData),
@@ -237,9 +238,6 @@ export class ListingReviewService {
         if (
           issues.length ||
           !attachments.mainImage ||
-          !evidence ||
-          evidence.attachments.length < 1 ||
-          evidence.attachments.length > 10 ||
           !(await tx.sector.findUnique({ where: { code: data.sectorCode! } }))
         )
           throw new BusinessException(Errors.DATA, undefined, { issues });
