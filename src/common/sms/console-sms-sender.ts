@@ -3,7 +3,7 @@ import { Sms, SmsSender } from './sms-sender.js';
 import { SmsOutbox } from './sms-outbox.js';
 
 /**
- * SMS를 실제로 보내지 않고 서버 로그에 출력한다. SMS_SENDER가 없을 때 쓴다 (로컬, 발송 전 운영).
+ * SMS를 실제로 보내지 않고 서버 로그에 출력한다. SMS_SENDER(발신번호)가 없을 때 쓴다 (로컬 등).
  * QA 확인 페이지에서 볼 수 있도록 보관함에도 넣는다.
  */
 @Injectable()
