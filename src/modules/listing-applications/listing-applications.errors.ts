@@ -7,6 +7,11 @@ export const ListingApplicationErrors = {
     message: '접수 기간의 시작은 종료보다 앞서야 합니다.',
     status: HttpStatus.BAD_REQUEST,
   },
+  INVALID_CURSOR: {
+    code: 'LISTING_INVALID_CURSOR',
+    message: '올바른 상장 신청 목록 커서를 입력해 주세요.',
+    status: HttpStatus.BAD_REQUEST,
+  },
   INVALID_STEP: {
     code: 'LISTING_INVALID_STEP',
     message: '저장 단계는 1부터 4까지 입력해 주세요.',
