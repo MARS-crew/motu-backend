@@ -154,13 +154,25 @@ export class EnvironmentVariables {
   @IsNotEmpty()
   MAIL_FROM_NAME: string = 'MOTU';
 
+  /** 솔라피 API 키. SMS_SENDER(발신번호)가 있으면 필수. */
+  // .env.example을 그대로 복사하면 빈 값이 들어오므로 발신번호가 있을 때만 검증한다.
+  @ValidateIf(usesSolapi)
+  @IsString()
+  @IsNotEmpty()
+  SOLAPI_API_KEY?: string;
+
+  /** 솔라피 API 시크릿. SMS_SENDER(발신번호)가 있으면 필수. */
+  @ValidateIf(usesSolapi)
+  @IsString()
+  @IsNotEmpty()
+  SOLAPI_API_SECRET?: string;
+
   /**
-   * SMS 발신자 이름 (영문·숫자 11자 이하, Brevo에 등록한 Sender ID).
-   * BREVO_API_KEY와 함께 있으면 Brevo로 SMS를 보낸다. 비우면 보내지 않고 서버 로그에 인증번호를 출력한다.
+   * SMS 발신번호 (숫자만, 솔라피에 사전 등록한 번호). 있으면 솔라피로 SMS를 실제로 보낸다.
+   * 비우면 보내지 않고 서버 로그에 인증번호를 출력한다.
    */
-  // .env.example을 그대로 복사하면 빈 값이 들어오므로 값이 있을 때만 검증한다.
-  @ValidateIf((env: EnvironmentVariables) => !!env.SMS_SENDER)
-  @Matches(/^[A-Za-z0-9]{1,11}$/)
+  @ValidateIf(usesSolapi)
+  @Matches(/^0\d{8,10}$/)
   SMS_SENDER?: string;
 
   /**
@@ -183,6 +195,11 @@ export class EnvironmentVariables {
 /** 운영 환경이거나 BREVO_API_KEY가 있으면 Brevo로 메일을 보낸다. */
 function usesBrevo(env: EnvironmentVariables): boolean {
   return env.NODE_ENV === NodeEnv.Production || !!env.BREVO_API_KEY;
+}
+
+/** 발신번호가 있으면 솔라피로 SMS를 보낸다. */
+function usesSolapi(env: EnvironmentVariables): boolean {
+  return !!env.SMS_SENDER;
 }
 
 /**
