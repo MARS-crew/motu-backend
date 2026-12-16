@@ -32,6 +32,25 @@ export class ListingApplicationStatusResDto {
   expiresAt: Date | null;
 }
 
+export class ListingApplicationListItemResDto {
+  @ApiProperty() id: number;
+  @ApiProperty({ enum: ListingApplicationStatus })
+  status: ListingApplicationStatus;
+  @ApiProperty() statusLabel: string;
+  @ApiProperty({ type: String, nullable: true }) serviceName: string | null;
+  @ApiProperty({ type: String, nullable: true }) applicationNumber:
+    string | null;
+  @ApiProperty({ type: Date, nullable: true }) submittedAt: Date | null;
+  @ApiProperty() currentStep: number;
+  @ApiProperty() lastSavedAt: Date;
+}
+
+export class ListingApplicationsResDto {
+  @ApiProperty({ type: [ListingApplicationListItemResDto] })
+  items: ListingApplicationListItemResDto[];
+  @ApiProperty({ type: String, nullable: true }) nextCursor: string | null;
+}
+
 export class ListingApplicationAttachmentsResDto {
   @ApiProperty({ type: CollectionResDto, nullable: true })
   logo: CollectionResDto | null;

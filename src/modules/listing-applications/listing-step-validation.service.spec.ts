@@ -67,6 +67,30 @@ describe('단계별 첨부와 카테고리 확인', () => {
       expect.objectContaining({ field: 'mainImageCollectionId' }),
     );
   });
+  it('자료 설명만 저장할 수 있고 묶음을 지정하면 저장 완료 자료를 확인한다', async () => {
+    const data = { evidenceDescription: '첨부 없이 자료 내용을 설명합니다.' };
+    expect(await service.validate(1, 4, data, new Date(), tx)).toEqual([]);
+    expect(files.getSavedCollection).not.toHaveBeenCalled();
+
+    files.getSavedCollection.mockResolvedValue({
+      id: 'evidence',
+      purpose: 'EVIDENCE',
+      description: null,
+      attachments: [],
+    });
+    expect(
+      await service.validate(
+        1,
+        4,
+        { ...data, evidenceCollectionId: 'evidence' },
+        new Date(),
+        tx,
+      ),
+    ).toContainEqual(
+      expect.objectContaining({ field: 'evidenceCollectionId' }),
+    );
+  });
+
   it('타인의 첨부를 필드 오류로 안내하고 조회에는 노출하지 않는다', async () => {
     files.getSavedCollection.mockRejectedValue(
       new BusinessException(FileErrors.NOT_FOUND),

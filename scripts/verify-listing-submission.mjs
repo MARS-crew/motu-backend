@@ -192,6 +192,7 @@ try {
     count = 1,
     saved = true,
     description = '서비스 운영과 지표를 확인할 수 있는 증빙자료입니다.',
+    onlyLinks = false,
   ) {
     const { id } = await json(collections, user.token, {
       method: 'POST',
@@ -200,7 +201,7 @@ try {
     });
     const ids = [];
     for (let i = 0; i < count; i++) {
-      if (i === 0) {
+      if (i === 0 && !onlyLinks) {
         const form = new FormData();
         form.append(
           'files',
@@ -328,27 +329,29 @@ try {
     status: 404,
     code: 'VERIFICATION_NOT_FOUND',
   });
-  // 작성 중에는 증빙 없이도 저장할 수 있지만, 최초 접수에서는 단계·필드를 안내한다.
+  // 파일과 링크는 선택이지만, 자료 설명을 빼면 단계 저장과 제출이 모두 실패한다.
   const noEvidenceImage = await image();
   const noEvidence = await draft({
     ...valid,
     mainImageCollectionId: noEvidenceImage.id,
     evidenceCollectionId: null,
+    evidenceDescription: null,
   });
-  const incomplete = await json(
-    `${drafts}/${noEvidence.id}/steps/4`,
-    owner.token,
-    { method: 'PUT', body: { data: {} } },
-  );
-  const refused = await request(submitPath(incomplete), owner.token, {
+  await request(`${drafts}/${noEvidence.id}/steps/4`, owner.token, {
+    method: 'PUT',
+    body: { data: {} },
+    status: 400,
+    code: 'LISTING_STEP_VALIDATION_FAILED',
+  });
+  const refused = await request(submitPath(noEvidence), owner.token, {
     method: 'POST',
-    body: { expectedLastSavedAt: incomplete.lastSavedAt },
+    body: { expectedLastSavedAt: noEvidence.lastSavedAt },
     status: 400,
     code: 'LISTING_SUBMISSION_VALIDATION_FAILED',
   });
   assert(
     refused.error.details.fields.some(
-      (item) => item.step === 4 && item.field === 'evidenceCollectionId',
+      (item) => item.step === 4 && item.field === 'evidenceDescription',
     ),
   );
   await assertUnsubmitted(noEvidence.id);
@@ -478,11 +481,8 @@ try {
   // 미입력, 과거 일시, 잘못된 지표, 타인/미저장 첨부, 잘못된 용도와 legacy 입력을 재검증한다.
   const foreignImage = await image(other);
   const unsavedImage = await image(owner, 'MAIN_IMAGE', false);
-  const emptyEvidence = await evidence(owner, 0);
   const unsavedEvidence = await evidence(owner, 1, false);
   const foreignEvidence = await evidence(other);
-  const missingDescription = await evidence(owner, 1, true, null);
-  const shortDescription = await evidence(owner, 1, true, '짧음');
   const tooManyEvidence = await evidence(owner, 10);
   await prisma.attachment.create({
     data: {
@@ -502,11 +502,8 @@ try {
     { ...valid, mainImageCollectionId: unsavedImage.id },
     { ...valid, mainImageCollectionId: logo.id },
     { ...valid, evidenceCollectionId: randomUUID() },
-    { ...valid, evidenceCollectionId: emptyEvidence },
     { ...valid, evidenceCollectionId: unsavedEvidence },
     { ...valid, evidenceCollectionId: foreignEvidence },
-    { ...valid, evidenceCollectionId: missingDescription },
-    { ...valid, evidenceCollectionId: shortDescription },
     { ...valid, evidenceCollectionId: tooManyEvidence },
     { ...valid, unexpectedLegacyField: 'invalid' },
   ];
@@ -548,12 +545,36 @@ try {
   });
   await dispose(broken.id);
 
-  // 증빙 1개·10개로 실제 최초 접수한 건을 관리자 승인까지 연결한다.
+  // 증빙 0개·1개·10개로 단계 저장부터 접수, 관리자 승인까지 검증한다.
   await prisma.account.create({ data: { userId: owner.id, cash: 0n } });
-  for (const count of [1, 10]) {
-    const id = await evidence(owner, count);
-    const ready = await draft({ ...valid, evidenceCollectionId: id });
-    const submitted = await submit(ready, owner);
+  for (const count of [0, 1, 10]) {
+    const id = count
+      ? await evidence(
+          owner,
+          count,
+          true,
+          count === 1 ? null : valid.evidenceDescription,
+          count === 1,
+        )
+      : null;
+    const ready = await draft();
+    const step4 = await json(`${drafts}/${ready.id}/steps/4`, owner.token, {
+      method: 'PUT',
+      body: {
+        data: {
+          evidenceCollectionId: id,
+          evidenceDescription: valid.evidenceDescription,
+        },
+      },
+    });
+    assert.equal(step4.validatedStep, 4);
+    const submitted = await submit(step4, owner);
+    const detail = await json(`/listing-applications/${ready.id}`, owner.token);
+    assert.equal(detail.data.evidenceDescription, valid.evidenceDescription);
+    assert.equal(detail.attachments.evidence?.attachments.length ?? 0, count);
+    if (count === 1) {
+      assert.equal(detail.attachments.evidence.attachments[0].kind, 'LINK');
+    }
     await json(
       `/admin/listing-applications/${ready.id}/start-review`,
       admin.token,
@@ -580,6 +601,68 @@ try {
     checks++;
   }
 
+  const ownDraftForList = await draft({
+    ...valid,
+    serviceName: '본인 임시저장',
+  });
+  const otherDraftForList = await draft(
+    { serviceName: '타인 임시저장' },
+    other,
+  );
+  const expiredForList = await draft();
+  await prisma.listingApplication.update({
+    where: { id: expiredForList.id },
+    data: { expiresAt: new Date(0) },
+  });
+  const applicationsPath = '/listing-applications';
+  await request(applicationsPath, null, { status: 401 });
+  await request(applicationsPath + '?cursor=invalid!', owner.token, {
+    status: 400,
+    code: 'LISTING_INVALID_CURSOR',
+  });
+  const ownExpired = await json(
+    applicationsPath + '?status=EXPIRED',
+    owner.token,
+  );
+  assert.deepEqual(
+    ownExpired.items.map((item) => item.id),
+    [expiredForList.id],
+  );
+
+  const allOwnItems = [];
+  let cursor;
+  do {
+    const query = new URLSearchParams({ size: '2' });
+    if (cursor) query.set('cursor', cursor);
+    const page = await json(applicationsPath + '?' + query, owner.token);
+    allOwnItems.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  const ids = allOwnItems.map((item) => item.id);
+  assert.deepEqual(
+    ids,
+    [...new Set(ids)].sort((a, b) => b - a),
+  );
+  assert(ids.includes(ownDraftForList.id));
+  assert(ids.includes(first.id));
+  assert(!ids.includes(otherDraftForList.id));
+  assert(!ids.includes(deleted.id));
+  assert(
+    allOwnItems.some(
+      (item) => item.status === 'APPROVED' && item.applicationNumber,
+    ),
+  );
+  assert(
+    allOwnItems.every((item) => !('attachments' in item) && !('data' in item)),
+  );
+  const otherList = await json(applicationsPath, other.token);
+  assert.deepEqual(
+    otherList.items.map((item) => item.id),
+    [otherDraftForList.id],
+  );
+  await dispose(ownDraftForList.id);
+  await dispose(otherDraftForList.id);
+  await dispose(expiredForList.id);
   // 다른 서버 인스턴스에서 같은 신청서를 동시에 제출해도 한 번만 접수한다.
   const concurrent = await draft();
   const repeated = await Promise.all([
@@ -854,8 +937,9 @@ try {
         'real-2fa-setup-and-reauthentication',
         'ownership-and-input-validation',
         'optional-step3',
-        'required-saved-evidence-and-description',
-        'initial-evidence-1-and-10-approval',
+        'optional-evidence-required-description',
+        'approval-with-no-evidence-link-only-and-ten-items',
+        'owned-list-filters-and-pagination',
         'submission-and-draft-auth-fk-compatibility',
         'initial-submit-and-idempotency',
         'attachment-freeze-and-rollback',

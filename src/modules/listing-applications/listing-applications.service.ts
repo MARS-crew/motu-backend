@@ -21,6 +21,8 @@ import { ListingApplicationErrors as Errors } from './listing-applications.error
 import { normalizeListingUrl } from './listing-applications.validation.js';
 import { ListingStepValidationService } from './listing-step-validation.service.js';
 import type { SaveListingStepReqDto } from './dto/req/save-listing-step-req.dto.js';
+import type { GetListingApplicationsReqDto } from './dto/req/get-listing-applications-req.dto.js';
+import type { ListingApplicationsResDto } from './dto/res/listing-application-res.dto.js';
 import { LISTING_STEP_FIELDS } from './listing-steps.validation.js';
 
 @Injectable()
@@ -183,6 +185,61 @@ export class ListingApplicationsService {
         validatedStep: step,
       };
     });
+  }
+
+  listApplications(
+    userId: number,
+    { cursor, size, status }: GetListingApplicationsReqDto,
+  ): Promise<ListingApplicationsResDto> {
+    const afterId =
+      cursor === undefined ? undefined : this.applicationCursorId(cursor);
+    return this.withUserLock(userId, async (tx) => {
+      const rows = await tx.listingApplication.findMany({
+        where: {
+          userId,
+          deletedDate: null,
+          ...(status && { status }),
+          ...(afterId !== undefined && { id: { lt: afterId } }),
+        },
+        orderBy: { id: 'desc' },
+        take: size + 1,
+        select: {
+          id: true,
+          status: true,
+          serviceName: true,
+          applicationNumber: true,
+          submittedAt: true,
+          currentStep: true,
+          lastSavedAt: true,
+        },
+      });
+      const page = rows.slice(0, size);
+      return {
+        items: page.map((item) => ({
+          ...item,
+          statusLabel: LISTING_STATUS_LABELS[item.status],
+        })),
+        nextCursor:
+          rows.length > size
+            ? Buffer.from(String(page[page.length - 1].id)).toString(
+                'base64url',
+              )
+            : null,
+      };
+    });
+  }
+
+  private applicationCursorId(cursor: string) {
+    const value = Buffer.from(cursor, 'base64url').toString('utf8');
+    const id = Number(value);
+    if (
+      !/^[1-9]\d{0,9}$/.test(value) ||
+      id > 2147483647 ||
+      Buffer.from(value).toString('base64url') !== cursor
+    ) {
+      throw new BusinessException(Errors.INVALID_CURSOR);
+    }
+    return id;
   }
 
   async getApplication(userId: number, id: number) {
