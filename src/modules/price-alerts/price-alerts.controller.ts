@@ -80,7 +80,7 @@ export class PriceAlertsController {
   @ApiOperation({
     summary: '지정가 알림 수정',
     description:
-      '설정 가격을 바꾸고 알림을 다시 켠다. 이미 울린 알림도 다시 울릴 수 있게 되며, 같은 가격으로 수정해도 다시 켜진다.',
+      '설정 가격을 저장하고 알림을 다시 켠다. 이미 울린 알림을 기존 목표가 그대로 다시 켜는 경우에는 현재가와 같아도 저장할 수 있다. 이후 가격이 목표가에서 벗어났다가 다시 닿거나 건너뛸 때 한 번 알린다.',
   })
   @ApiOkResponse({ type: PriceAlertResDto })
   @ApiBadRequestResponse({
@@ -89,7 +89,8 @@ export class PriceAlertsController {
   })
   @ApiNotFoundResponse({ description: 'PRICE_ALERT_NOT_FOUND' })
   @ApiConflictResponse({
-    description: 'PRICE_ALERT_STOCK_NOT_ALERTABLE / PRICE_ALERT_DUPLICATE',
+    description:
+      'PRICE_ALERT_STOCK_NOT_ALERTABLE / PRICE_ALERT_DUPLICATE / PRICE_ALERT_UPDATE_CONFLICT',
   })
   updateAlert(
     @CurrentUser() user: AuthUser,
