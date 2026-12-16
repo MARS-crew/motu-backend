@@ -102,6 +102,7 @@ export class TwoFactorService {
       VerificationPurpose.TWO_FACTOR_SETUP,
       phoneNumber,
       target,
+      user.email,
     );
     // 다른 번호로 받아 둔 인증번호는 쓸 수 없게 한다 (새 번호를 발송하면 이전 인증번호 무효).
     await this.verifications.invalidateOthers(
@@ -222,6 +223,7 @@ export class TwoFactorService {
       VerificationPurpose.TWO_FACTOR,
       phoneNumber,
       verificationTarget(user.id, phoneNumber),
+      user.email,
     );
     return {
       maskedPhoneNumber: maskPhoneNumber(phoneNumber),
@@ -402,6 +404,7 @@ export class TwoFactorService {
         VerificationPurpose.NEW_DEVICE_LOGIN,
         address,
         verificationTarget(user.id, address),
+        user.email,
       );
       return {
         method,

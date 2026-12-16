@@ -301,6 +301,7 @@ export class UsersService {
       VerificationPurpose.CONTACT_PHONE_CHANGE,
       phoneNumber,
       target,
+      user.email,
     );
     await this.verificationsService.invalidateOthers(
       VerificationChannel.SMS,

@@ -87,6 +87,7 @@ describe('TwoFactorService', () => {
         VerificationPurpose.TWO_FACTOR_SETUP,
         PHONE,
         `1:${PHONE}`,
+        'kimmt1234@gmail.com',
       );
       expect(result).toMatchObject({
         maskedPhoneNumber: '010-****-4821',
@@ -314,6 +315,7 @@ describe('TwoFactorService', () => {
         VerificationPurpose.TWO_FACTOR,
         PHONE,
         `1:${PHONE}`,
+        'kimmt1234@gmail.com',
       );
       expect(verifiedUntil.getTime() - Date.now()).toBeGreaterThan(9 * MINUTE);
       expect(user.update).toHaveBeenCalledWith({
