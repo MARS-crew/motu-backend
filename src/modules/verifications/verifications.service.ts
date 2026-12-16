@@ -11,6 +11,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { BusinessException } from '../../common/exceptions/business.exception.js';
 import { MailSender } from '../../common/mail/mail-sender.js';
+import { isReservedTestAddress } from '../../common/mail/reserved-domain-mail-sender.js';
 import { SmsSender } from '../../common/sms/sms-sender.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import {
@@ -105,13 +106,23 @@ export class VerificationsService {
     return this.sendCode(VerificationChannel.EMAIL, purpose, target, email);
   }
 
-  /** 휴대폰 번호(숫자만)로 SMS 인증번호를 보낸다. 규칙은 이메일과 같다. */
+  /**
+   * 휴대폰 번호(숫자만)로 SMS 인증번호를 보낸다. 규칙은 이메일과 같다.
+   * `accountEmail`이 테스트 계정(@*.test)이면 실제로 보내지 않고 QA 확인 페이지에 쌓는다.
+   */
   sendSmsCode(
     purpose: VerificationPurpose,
     phoneNumber: string,
     target: string = phoneNumber,
+    accountEmail: string | null = null,
   ): Promise<SentVerification> {
-    return this.sendCode(VerificationChannel.SMS, purpose, target, phoneNumber);
+    return this.sendCode(
+      VerificationChannel.SMS,
+      purpose,
+      target,
+      phoneNumber,
+      accountEmail !== null && isReservedTestAddress(accountEmail),
+    );
   }
 
   /** `target`은 발송할 때 넘긴 값과 같아야 한다. */
@@ -169,6 +180,7 @@ export class VerificationsService {
     purpose: VerificationPurpose,
     target: string,
     recipient: string,
+    testAccount = false,
   ): Promise<SentVerification> {
     const now = new Date();
     const latest = await this.findLatestPending(channel, purpose, target);
@@ -205,6 +217,7 @@ export class VerificationsService {
       await this.smsSender.send({
         to: recipient,
         text: `[MOTU] ${PURPOSE_LABELS[purpose]} 인증번호 [${code}] ${remainingMinutes}분 안에 입력해 주세요.`,
+        ...(testAccount && { testAccount }),
       });
     } else {
       await this.mailSender.send({
