@@ -9,8 +9,8 @@ export interface OutboxSms extends Sms {
 export const SMS_OUTBOX_CAPACITY = 50;
 
 /**
- * 실제로 보내지 않은 SMS(ConsoleSmsSender)를 메모리에 최근 순으로 보관한다.
- * QA 인증번호 확인 페이지가 읽는다. 실제 발송(BrevoSmsSender) 시에는 쌓이지 않는다.
+ * 실제로 보내지 않은 SMS(ConsoleSmsSender, 테스트 번호)를 메모리에 최근 순으로 보관한다.
+ * QA 인증번호 확인 페이지가 읽는다. 실제로 보낸 SMS(SolapiSmsSender)는 쌓이지 않는다.
  */
 @Injectable()
 export class SmsOutbox {
