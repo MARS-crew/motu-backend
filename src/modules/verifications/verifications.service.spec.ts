@@ -297,6 +297,29 @@ describe('VerificationsService', () => {
           .update(`1:01012344821:${code}`)
           .digest('hex'),
       });
+      expect(sendSms.mock.calls[0][0]).not.toHaveProperty('testAccount');
+    });
+
+    it.each([
+      [
+        '테스트 계정(@*.test)이면 테스트 계정으로 표시해 보낸다',
+        'user@motu.test',
+        true,
+      ],
+      ['일반 계정이면 표시하지 않는다', 'user@gmail.com', undefined],
+    ])('%s', async (_case, accountEmail, testAccount) => {
+      verification.findFirst.mockResolvedValue(null);
+
+      await service.sendSmsCode(
+        VerificationPurpose.TWO_FACTOR_SETUP,
+        '01012344821',
+        '1:01012344821',
+        accountEmail,
+      );
+
+      expect(
+        (sendSms.mock.calls[0][0] as { testAccount?: boolean }).testAccount,
+      ).toBe(testAccount);
     });
   });
 
