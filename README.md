@@ -51,7 +51,7 @@ npm run start:dev       # 개발 서버 (watch 모드)
 | `motulocked` | 로그인 5회 실패로 잠김 (`AUTH_ACCOUNT_LOCKED`) |
 | `motublocked` | 이용 정지 (`AUTH_ACCOUNT_BLOCKED`) |
 | `motudraft` | 임시저장 신청서 5건으로 새 신청서 작성 불가 (`LISTING_DRAFT_LIMIT_EXCEEDED`) |
-| `motusecure` | 2차 보안 설정 완료 (휴대폰 01000000000). 새 기기 로그인·첫 주문·휴대폰 변경 때 SMS 인증. 로컬은 인증번호가 서버 로그에 출력됨 |
+| `motusecure` | 2차 보안 설정 완료 (휴대폰 01000000000). 새 기기 로그인·첫 주문·휴대폰 변경 때 SMS 인증. 테스트 번호라 실제로 보내지 않고 서버 로그와 QA 인증번호 확인 페이지에 출력됨 |
 | `motumaker` / `motutaker` | 시장 조성용. 매일 서로 거래해 시세·차트를 만들고, 현재가 위아래로 미체결 주문을 걸어 호가 5단계를 채움 |
 | `motuflowa` / `motuflowb` | 대시보드 거래 추이용 거래봇. 서로 사고팔아 최근 24시간은 5~15분, 그 이전 30일은 1~3시간 간격으로 체결을 만듦 |
 | `motudash01`~ | 대시보드 회원 수용. 가입일이 최근 30일에 걸쳐 나뉘어 있음 (탈퇴 회원 2명 포함) |
