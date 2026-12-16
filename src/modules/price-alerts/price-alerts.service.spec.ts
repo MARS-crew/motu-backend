@@ -41,6 +41,7 @@ describe('PriceAlertsService', () => {
     stockId: 1,
     targetPrice: 7_000n,
     isActive: true,
+    requiresPriceReentry: false,
     version: 0n,
     triggeredDate: null,
     createDate: CREATE_DATE,
@@ -215,6 +216,7 @@ describe('PriceAlertsService', () => {
         data: {
           targetPrice: 7_500n,
           isActive: true,
+          requiresPriceReentry: false,
           triggeredDate: null,
           version: { increment: 1 },
         },
@@ -249,6 +251,78 @@ describe('PriceAlertsService', () => {
 
       expect(error.error).toBe(PriceAlertErrors.SAME_AS_CURRENT_PRICE);
       expect(priceAlert.update).not.toHaveBeenCalled();
+    });
+
+    it('이미 울린 같은 목표가는 현재가와 같아도 재도달 알림으로 다시 켠다', async () => {
+      currentPrices({ 1: 7_000 });
+
+      const result = await service.updateAlert(USER_ID, 12, 7_000);
+
+      expect(priceAlert.update).toHaveBeenCalledWith({
+        where: { id: 12, version: 2n, isActive: false },
+        data: {
+          targetPrice: 7_000n,
+          isActive: true,
+          requiresPriceReentry: true,
+          triggeredDate: null,
+          version: { increment: 1 },
+        },
+      });
+      expect(result).toMatchObject({
+        alertId: 12,
+        targetPrice: 7_000,
+        isActive: true,
+        triggeredDate: null,
+      });
+    });
+
+    it('이미 재도달을 기다리는 상태에서 같은 재설정 요청은 버전을 올리지 않는다', async () => {
+      currentPrices({ 1: 7_000 });
+      priceAlert.findFirst.mockResolvedValue({
+        ...alertOf({ version: 3n, requiresPriceReentry: true }),
+        stock: stockOf(),
+      });
+
+      await expect(
+        service.updateAlert(USER_ID, 12, 7_000),
+      ).resolves.toMatchObject({
+        alertId: 12,
+        targetPrice: 7_000,
+        isActive: true,
+      });
+      expect(priceAlert.update).not.toHaveBeenCalled();
+    });
+
+    it('도달하지 않고 비활성화된 알림은 현재가와 같은 가격에 다시 켤 수 없다', async () => {
+      currentPrices({ 1: 7_000 });
+      priceAlert.findFirst.mockResolvedValue({
+        ...alertOf({ isActive: false }),
+        stock: stockOf(),
+      });
+
+      const error = await errorOf(service.updateAlert(USER_ID, 12, 7_000));
+
+      expect(error.error).toBe(PriceAlertErrors.SAME_AS_CURRENT_PRICE);
+      expect(priceAlert.update).not.toHaveBeenCalled();
+    });
+
+    it('재설정 요청 중 먼저 저장된 알림 상태를 덮어쓰지 않는다', async () => {
+      currentPrices({ 1: 7_000 });
+      priceAlert.update.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Record changed', {
+          code: 'P2025',
+          clientVersion: 'test',
+        }),
+      );
+
+      const error = await errorOf(service.updateAlert(USER_ID, 12, 7_000));
+
+      expect(priceAlert.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 12, version: 2n, isActive: false },
+        }),
+      );
+      expect(error.error).toBe(PriceAlertErrors.UPDATE_CONFLICT);
     });
 
     it('같은 상품의 다른 알림과 가격이 겹치면 거부한다', async () => {

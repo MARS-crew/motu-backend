@@ -73,7 +73,7 @@ export class PriceAlertsService {
     const currentPrice = await this.currentPriceOf(stock);
     this.validateTarget(stock, targetPrice, currentPrice);
 
-    const alert = await this.withDuplicateCheck(() =>
+    const alert = await this.withWriteErrors(() =>
       this.prisma.priceAlert.create({
         data: { userId, stockId: stock.id, targetPrice },
       }),
@@ -99,15 +99,38 @@ export class PriceAlertsService {
       throw new BusinessException(PriceAlertErrors.NOT_FOUND);
     }
     const currentPrice = await this.currentPriceOf(owned.stock);
-    this.validateTarget(owned.stock, targetPrice, currentPrice);
+    const rearmAtCurrentPrice =
+      targetPrice === currentPrice &&
+      targetPrice === owned.targetPrice &&
+      (owned.isActive
+        ? owned.requiresPriceReentry
+        : owned.triggeredDate !== null);
+    this.validateTarget(
+      owned.stock,
+      targetPrice,
+      currentPrice,
+      rearmAtCurrentPrice,
+    );
+
+    // 같은 재설정 요청을 다시 받으면 이미 켜 둔 알림을 그대로 돌려준다.
+    if (rearmAtCurrentPrice && owned.isActive) {
+      return this.toRes(owned, currentPrice);
+    }
 
     // version을 올려 이전 설정으로 감지 중인 도달은 반영되지 않게 한다.
-    const alert = await this.withDuplicateCheck(() =>
+    const alert = await this.withWriteErrors(() =>
       this.prisma.priceAlert.update({
-        where: { id: owned.id },
+        where: {
+          id: owned.id,
+          ...(rearmAtCurrentPrice && {
+            version: owned.version,
+            isActive: false,
+          }),
+        },
         data: {
           targetPrice,
           isActive: true,
+          requiresPriceReentry: rearmAtCurrentPrice,
           triggeredDate: null,
           version: { increment: 1 },
         },
@@ -188,6 +211,7 @@ export class PriceAlertsService {
     stock: AlertStock,
     targetPrice: bigint,
     currentPrice: bigint,
+    allowCurrentPrice = false,
   ): void {
     if (!ALERTABLE_STATUSES.includes(stock.tradeStatus)) {
       throw new BusinessException(
@@ -208,7 +232,7 @@ export class PriceAlertsService {
         minOrderPrice: Number(stock.minOrderPrice),
       });
     }
-    if (targetPrice === currentPrice) {
+    if (!allowCurrentPrice && targetPrice === currentPrice) {
       throw new BusinessException(
         PriceAlertErrors.SAME_AS_CURRENT_PRICE,
         undefined,
@@ -217,16 +241,17 @@ export class PriceAlertsService {
     }
   }
 
-  /** 같은 상품에 같은 가격의 알림이 있으면(unique 위반) 중복 에러로 바꾼다. */
-  private async withDuplicateCheck<T>(task: () => Promise<T>): Promise<T> {
+  private async withWriteErrors<T>(task: () => Promise<T>): Promise<T> {
     try {
       return await task();
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002'
-      ) {
-        throw new BusinessException(PriceAlertErrors.DUPLICATE);
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2002') {
+          throw new BusinessException(PriceAlertErrors.DUPLICATE);
+        }
+        if (error.code === 'P2025') {
+          throw new BusinessException(PriceAlertErrors.UPDATE_CONFLICT);
+        }
       }
       throw error;
     }

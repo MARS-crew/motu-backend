@@ -23,7 +23,6 @@ export const PriceAlertErrors = {
     message: '최소 주문 가격보다 낮게 설정할 수 없습니다.',
     status: HttpStatus.BAD_REQUEST,
   },
-  /** 이미 그 가격이라 도달을 알릴 수 없다. */
   SAME_AS_CURRENT_PRICE: {
     code: 'PRICE_ALERT_SAME_AS_CURRENT_PRICE',
     message: '현재가와 다른 가격을 입력해 주세요.',
@@ -33,6 +32,12 @@ export const PriceAlertErrors = {
   DUPLICATE: {
     code: 'PRICE_ALERT_DUPLICATE',
     message: '이미 같은 가격으로 설정한 알림이 있습니다.',
+    status: HttpStatus.CONFLICT,
+  },
+  UPDATE_CONFLICT: {
+    code: 'PRICE_ALERT_UPDATE_CONFLICT',
+    message:
+      '알림 설정이 변경되었습니다. 최신 설정을 확인하고 다시 시도해 주세요.',
     status: HttpStatus.CONFLICT,
   },
   INVALID_CURSOR: {

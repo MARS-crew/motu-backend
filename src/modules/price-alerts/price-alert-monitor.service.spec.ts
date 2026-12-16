@@ -80,6 +80,10 @@ describe('PriceAlertMonitorService', () => {
           stockId: STOCK_ID,
           isActive: true,
           targetPrice: { gte: 6_990n, lte: 7_010n },
+          OR: [
+            { requiresPriceReentry: false },
+            { targetPrice: { not: 6_990n } },
+          ],
           // 체결 뒤에 등록·수정한 알림은 이 체결로 울리지 않는다.
           modifiedDate: { lte: TRADE_DATE },
         },
@@ -113,6 +117,25 @@ describe('PriceAlertMonitorService', () => {
           targetPrice: { gte: 6_500n, lte: 7_010n },
         }),
       }),
+    );
+  });
+
+  it('재도달 알림은 직전 체결가와 같은 목표가를 제외한다', async () => {
+    prisma.trade.findFirst.mockResolvedValue({ price: 7_000n });
+    prisma.priceAlert.findMany.mockResolvedValue([]);
+
+    await service.handleTrade(tradeOf(50n, 7_000n));
+    await service.handleTrade(tradeOf(51n, 6_900n));
+    await service.handleTrade(tradeOf(52n, 7_000n));
+
+    const filters = prisma.priceAlert.findMany.mock.calls.map(
+      ([query]) => query.where.OR,
+    );
+    expect(filters).toEqual(
+      [7_000n, 7_000n, 6_900n].map((previousPrice) => [
+        { requiresPriceReentry: false },
+        { targetPrice: { not: previousPrice } },
+      ]),
     );
   });
 
