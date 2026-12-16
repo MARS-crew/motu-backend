@@ -1,4 +1,4 @@
-import { Controller, Get, Param } from '@nestjs/common';
+import { Controller, Get, Param, Query } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -12,7 +12,9 @@ import type { AuthUser } from '../../common/auth/auth-user.type.js';
 import { CurrentUser } from '../../common/auth/current-user.decorator.js';
 import { ParseIdPipe } from '../../common/pipes/parse-id.pipe.js';
 import { ListingApplicationsService } from './listing-applications.service.js';
+import { GetListingApplicationsReqDto } from './dto/req/get-listing-applications-req.dto.js';
 import {
+  ListingApplicationsResDto,
   ListingApplicationResDto,
   ListingApplicationStatusResDto,
 } from './dto/res/listing-application-res.dto.js';
@@ -26,6 +28,19 @@ import {
 @Controller('listing-applications')
 export class ListingApplicationQueriesController {
   constructor(private readonly applications: ListingApplicationsService) {}
+
+  @Get()
+  @ApiOperation({
+    summary: '본인 상장 신청 전체 목록 조회',
+    description: '임시저장·접수 이후·만료 신청을 포함한다.',
+  })
+  @ApiOkResponse({ type: ListingApplicationsResDto })
+  list(
+    @CurrentUser() user: AuthUser,
+    @Query() query: GetListingApplicationsReqDto,
+  ) {
+    return this.applications.listApplications(user.userId, query);
+  }
 
   @Get(':id/status')
   @ApiOperation({
