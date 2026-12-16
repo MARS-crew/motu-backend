@@ -69,14 +69,20 @@ export class ListingStepValidationService {
           field,
           message: '저장 완료된 이미지 1개를 선택해 주세요.',
         });
-      if (
-        purpose === AttachmentPurpose.EVIDENCE &&
-        collection.attachments.length > 10
-      )
-        issues.push({
-          field,
-          message: '파일과 링크는 합산 최대 10개까지 등록할 수 있습니다.',
-        });
+      if (purpose === AttachmentPurpose.EVIDENCE) {
+        if (collection.attachments.length === 0) {
+          issues.push({
+            field,
+            message:
+              '첨부를 연결하려면 저장 완료된 파일 또는 링크를 선택해 주세요.',
+          });
+        } else if (collection.attachments.length > 10) {
+          issues.push({
+            field,
+            message: '파일과 링크는 합산 최대 10개까지 등록할 수 있습니다.',
+          });
+        }
+      }
     }
     return issues;
   }
