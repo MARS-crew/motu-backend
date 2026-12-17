@@ -150,11 +150,11 @@
 
 ### 2차 보안과 프론트 흐름
 
-1. 작성·단계 저장에는 2차 보안이 필요 없다. 최종 확인 후 submit을 호출한다.
-2. **409 `TWO_FACTOR_NOT_ENABLED`**: 기존 설정 화면에서 `POST /api/two-factor/phone-verifications`와 `/phone-verifications/confirm`으로 등록한다. 설정 완료 인증도 최근 인증으로 인정한다.
-3. **403 `TWO_FACTOR_REQUIRED`**, `details.action=LISTING_SUBMIT`: `POST /api/two-factor/verifications` → `/verifications/confirm`으로 등록 휴대폰을 재인증한다. 성공 응답의 `verifiedUntil`까지 공통 10분 인증을 재사용한다.
-4. 인증 성공 후 같은 신청서와 저장 시각으로 submit을 다시 호출한다. 인증 실패·취소·만료는 접수하지 않는다. SMS 5회 실패 잠금·재발송 간격은 기존 공통 정책을 따른다. 제출 API가 별도 SMS를 발송하거나 인증번호를 소비하지 않는다.
-5. 성공 후 접수 완료를 표시하고 본인 상세·상태 조회를 연결한다. 서버는 회원 잠금 획득 후 활성 상태와 인증을 다시 읽고, 첨부·번호 잠금 대기 후에도 인증·임시저장 만료와 희망 일시를 다시 검사한다.
+1. 작성·단계 저장에는 2차 보안이 필요 없다. 최종 확인에서 공통 `verifiedUntil`만으로 인증 화면을 결정하지 않고 submit을 먼저 호출한다.
+2. **409 `TWO_FACTOR_NOT_ENABLED`**: 기존 설정 화면에서 번호를 등록한다. 설정 완료 인증도 최근 인증으로 인정한다.
+3. **403 `TWO_FACTOR_REQUIRED`**, `details.action=LISTING_SUBMIT`: `POST /api/two-factor/verifications`에 `{ "listingApplicationId": 42 }`를, `POST /api/two-factor/verifications/confirm`에 `{ "code": "123456", "listingApplicationId": 42 }`를 보낸다. 두 요청의 ID는 제출하려던 임시저장 신청서와 같아야 한다.
+4. 인증 확인 후 같은 신청서의 submit을 재시도한다. 신청서에 연결된 인증은 공통 유효시간 10분이 지나도 해당 임시저장과 로그인 세션에서 최초 제출까지 유효하다. Access·Refresh 토큰 갱신은 동일 로그인으로 처리하고, 로그아웃·재로그인이나 2차 보안 재설정 시 새 인증을 요구한다. 접수에 성공하면 신청서에 연결된 인증을 제거한다.
+5. 신청서 ID 없이 재인증하면 기존 공통 10분 정책이 적용된다. 첫 주문과 등록 휴대폰 번호 변경도 공통 정책을 사용한다. 서버는 회원 잠금 획득 후와 첨부·번호 잠금 대기 후 제출 자격을 다시 확인한다.
 
 ### 검증·접수 결과
 
@@ -191,7 +191,7 @@
 
 ### 로컬 검증·운영 적용
 
-기존 컬럼과 공통 2차 보안 서비스를 사용하므로 이번 제출 기능의 신규 마이그레이션·환경 변수는 없다. 미적용된 dev 마이그레이션이 있으면 로컬에서 `npm run db:deploy` → `npm run db:generate` → `npm run start:dev` 순으로 준비한다. 테스트를 위해 운영 인증 설정을 변경하지 않는다. 실제 SMS는 기존 Brevo/SMS 발송 설정과 크레딧이 필요하며, 발송기 미설정 상태의 로컬 로그 확인은 실제 문자 수신 검증과 구분한다.
+신청별 재인증을 사용하려면 로그인 세션 ID와 신청별 인증 컬럼을 추가하는 마이그레이션을 적용한다. 로컬에서는 `npm run db:deploy` → `npm run db:generate` → `npm run start:dev` 순으로 준비한다. 실제 SMS는 기존 발송 설정을 사용하며, 로컬 통합 검증은 가짜 발송기로 수행한다.
 
 `npm run build` 후 `node scripts/verify-listing-submission.mjs`를 실행하면 localhost에 별도의 일회용 DB와 파일 저장소를 만들고 모든 마이그레이션을 적용한다. 실제 HTTP로 공통 2차 보안 설정·재인증, 선택 지표, 필수값·첨부 검증, 최초 접수·재시도, 서버 두 개의 동시 제출, 번호 한도, 저장/계정 정지 경합, 실패 롤백, 관리자 보완·사용자 재제출을 검사한다. SMS·메일은 가짜 발송기를 사용하고 종료 시 생성한 DB와 파일을 삭제한다. 기존 DB·운영 데이터와 실제 문자 발송은 변경하지 않는다.
 
