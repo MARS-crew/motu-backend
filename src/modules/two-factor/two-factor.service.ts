@@ -6,6 +6,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import type { ClientInfo } from '../../common/utils/client-info.js';
 import { maskEmail, maskPhoneNumber } from '../../common/utils/masking.js';
 import {
+  ListingApplicationStatus,
   TwoFactorAction as TwoFactorHistoryAction,
   TwoFactorStatus,
   User,
@@ -13,6 +14,8 @@ import {
   VerificationChannel,
   VerificationPurpose,
 } from '../../generated/prisma/client.js';
+import { AuthErrors } from '../auth/auth.errors.js';
+import { ListingApplicationErrors } from '../listing-applications/listing-applications.errors.js';
 import { UserErrors } from '../users/users.errors.js';
 import { VerificationErrors } from '../verifications/verifications.errors.js';
 import { VerificationsService } from '../verifications/verifications.service.js';
@@ -47,6 +50,11 @@ type TwoFactorUser = Pick<
   | 'twoFactorLockedUntil'
   | 'twoFactorFailCount'
 >;
+
+interface ListingVerification {
+  applicationId: number;
+  sessionId?: string;
+}
 
 /**
  * 2차 보안(SMS) 설정·해제, 중요 기능 재인증, 새 기기 확인.
@@ -214,16 +222,35 @@ export class TwoFactorService {
   /** 중요 기능 실행 전 재인증용 인증번호를 등록 휴대폰으로 보낸다. */
   async sendVerification(
     userId: number,
+    listing?: ListingVerification,
   ): Promise<SendTwoFactorVerificationResDto> {
     const user = await this.findUser(userId);
     const phoneNumber = this.enabledPhoneNumber(user);
     this.assertNotLocked(user);
 
+    const baseTarget = verificationTarget(user.id, phoneNumber);
+    let target = baseTarget;
+    if (listing) {
+      target = await this.listingVerificationTarget(user, baseTarget, listing);
+      const draft = await this.prisma.listingApplication.findFirst({
+        where: {
+          id: listing.applicationId,
+          userId,
+          status: ListingApplicationStatus.DRAFT,
+          deletedDate: null,
+          expiresAt: { gt: new Date() },
+        },
+        select: { id: true },
+      });
+      if (!draft)
+        throw new BusinessException(ListingApplicationErrors.NOT_FOUND);
+    }
     const sent = await this.verifications.sendSmsCode(
       VerificationPurpose.TWO_FACTOR,
       phoneNumber,
-      verificationTarget(user.id, phoneNumber),
+      target,
       user.email,
+      baseTarget,
     );
     return {
       maskedPhoneNumber: maskPhoneNumber(phoneNumber),
@@ -236,14 +263,51 @@ export class TwoFactorService {
   async confirmVerification(
     userId: number,
     code: string,
+    listing?: ListingVerification,
   ): Promise<ConfirmTwoFactorVerificationResDto> {
     const user = await this.findUser(userId);
     const phoneNumber = this.enabledPhoneNumber(user);
-    const target = verificationTarget(user.id, phoneNumber);
+    const baseTarget = verificationTarget(user.id, phoneNumber);
+    const target = listing
+      ? await this.listingVerificationTarget(user, baseTarget, listing)
+      : baseTarget;
     await this.confirmSms(user, VerificationPurpose.TWO_FACTOR, target, code);
 
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
+      if (listing?.sessionId) {
+        const { applicationId, sessionId } = listing;
+        // 신청 제출·자동 저장과 동일한 회원 행 잠금으로 상태 변경과 직렬화한다.
+        await tx.$queryRaw`SELECT user_id FROM users WHERE user_id = ${userId} FOR NO KEY UPDATE`;
+        const current = await this.findUser(userId, tx);
+        const key = this.listingAuthorizationKey(
+          user,
+          applicationId,
+          sessionId,
+        );
+        if (
+          current.userStatus !== UserStatus.ACTIVE ||
+          this.enabledPhoneNumber(current) !== phoneNumber ||
+          this.listingAuthorizationKey(current, applicationId, sessionId) !==
+            key
+        ) {
+          throw new BusinessException(AuthErrors.UNAUTHORIZED);
+        }
+        await this.assertActiveSession(tx, userId, sessionId);
+        const { count } = await tx.listingApplication.updateMany({
+          where: {
+            id: applicationId,
+            userId,
+            status: ListingApplicationStatus.DRAFT,
+            deletedDate: null,
+            expiresAt: { gt: new Date() },
+          },
+          data: { submissionAuthorizationKey: key },
+        });
+        if (!count) {
+          throw new BusinessException(ListingApplicationErrors.NOT_FOUND);
+        }
+      }
       await this.verifications.consumeVerified(
         tx,
         VerificationChannel.SMS,
@@ -268,6 +332,7 @@ export class TwoFactorService {
     userId: number,
     action: TwoFactorAction,
     tx?: Prisma.TransactionClient,
+    listing?: ListingVerification & { authorizationKey: string | null },
   ): Promise<void> {
     const user = await this.findUser(userId, tx);
     if (
@@ -278,7 +343,67 @@ export class TwoFactorService {
         action,
       });
     }
+    if (action === TwoFactorAction.LISTING_SUBMIT && listing?.sessionId) {
+      const { applicationId, sessionId, authorizationKey } = listing;
+      await this.assertActiveSession(tx ?? this.prisma, userId, sessionId);
+      if (
+        authorizationKey ===
+        this.listingAuthorizationKey(user, applicationId, sessionId)
+      ) {
+        return;
+      }
+    }
     this.assertRecentlyVerified(user, action);
+  }
+
+  private async assertActiveSession(
+    tx: Prisma.TransactionClient,
+    userId: number,
+    sessionId: string,
+  ): Promise<void> {
+    const active = await tx.refreshToken.findFirst({
+      where: {
+        userId,
+        sessionId,
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      select: { id: true },
+    });
+    if (!active) {
+      throw new BusinessException(AuthErrors.UNAUTHORIZED);
+    }
+  }
+
+  private async listingVerificationTarget(
+    user: User,
+    baseTarget: string,
+    { applicationId, sessionId }: ListingVerification,
+  ): Promise<string> {
+    if (!sessionId) {
+      // 세션 ID가 없던 기존 Access 토큰은 먼저 정상 갱신한다.
+      throw new BusinessException(AuthErrors.TOKEN_EXPIRED);
+    }
+    await this.assertActiveSession(this.prisma, user.id, sessionId);
+    return `${baseTarget}:listing:${this.listingAuthorizationKey(user, applicationId, sessionId)}`;
+  }
+
+  private listingAuthorizationKey(
+    user: Pick<User, 'id' | 'authVersion' | 'twoFactorEnabledDate'>,
+    applicationId: number,
+    sessionId: string,
+  ): string {
+    return createHash('sha256')
+      .update(
+        JSON.stringify([
+          user.id,
+          user.authVersion,
+          user.twoFactorEnabledDate,
+          applicationId,
+          sessionId,
+        ]),
+      )
+      .digest('hex');
   }
 
   /**
