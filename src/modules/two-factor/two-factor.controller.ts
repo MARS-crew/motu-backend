@@ -20,6 +20,7 @@ import { CurrentUser } from '../../common/auth/current-user.decorator.js';
 import { clientInfo } from '../../common/utils/client-info.js';
 import { ConfirmPhoneVerificationReqDto } from './dto/req/confirm-phone-verification-req.dto.js';
 import { ConfirmTwoFactorVerificationReqDto } from './dto/req/confirm-two-factor-verification-req.dto.js';
+import { ListingTwoFactorScopeDto } from './dto/req/listing-two-factor-scope.dto.js';
 import { SendPhoneVerificationReqDto } from './dto/req/send-phone-verification-req.dto.js';
 import { ConfirmTwoFactorVerificationResDto } from './dto/res/confirm-two-factor-verification-res.dto.js';
 import { GetTwoFactorResDto } from './dto/res/get-two-factor-res.dto.js';
@@ -100,13 +101,17 @@ export class TwoFactorController {
   @ApiOperation({
     summary: '2차 보안 재인증 인증번호 발송',
     description:
-      '공통 2차 보안 화면(USR-AUTH-009). 중요 기능이 403 TWO_FACTOR_REQUIRED를 내려주면 호출한다. 등록 휴대폰으로 보낸다.',
+      '공통 2차 보안 화면(USR-AUTH-009). 등록 휴대폰으로 보낸다. 상장 신청에 인증을 연결하려면 발송과 확인 모두 동일한 listingApplicationId를 보낸다.',
   })
   @ApiCreatedResponse({ type: SendTwoFactorVerificationResDto })
   sendVerification(
     @CurrentUser() user: AuthUser,
+    @Body() dto?: ListingTwoFactorScopeDto,
   ): Promise<SendTwoFactorVerificationResDto> {
-    return this.twoFactorService.sendVerification(user.userId);
+    return this.twoFactorService.sendVerification(
+      user.userId,
+      listingScope(user, dto?.listingApplicationId),
+    );
   }
 
   @Post('verifications/confirm')
@@ -114,13 +119,23 @@ export class TwoFactorController {
   @ApiOperation({
     summary: '2차 보안 재인증 확인',
     description:
-      '성공하면 10분(verifiedUntil) 동안 중요 기능을 다시 묻지 않는다. 막혔던 요청을 다시 보내면 된다.',
+      '성공하면 10분(verifiedUntil) 동안 중요 기능을 다시 묻지 않는다. listingApplicationId를 보내면 본인의 해당 임시저장 신청서에 한해 현재 로그인 세션에서 최초 제출 인증을 재사용할 수 있다. 막혔던 요청을 다시 보내면 된다.',
   })
   @ApiOkResponse({ type: ConfirmTwoFactorVerificationResDto })
   confirmVerification(
     @CurrentUser() user: AuthUser,
     @Body() dto: ConfirmTwoFactorVerificationReqDto,
   ): Promise<ConfirmTwoFactorVerificationResDto> {
-    return this.twoFactorService.confirmVerification(user.userId, dto.code);
+    return this.twoFactorService.confirmVerification(
+      user.userId,
+      dto.code,
+      listingScope(user, dto.listingApplicationId),
+    );
   }
+}
+
+function listingScope(user: AuthUser, applicationId?: number) {
+  return applicationId == null
+    ? undefined
+    : { applicationId, sessionId: user.sessionId };
 }
