@@ -159,7 +159,11 @@ try {
       method: 'POST',
       body: { loginId, password },
     });
-    return { id: user.id, token: login.accessToken };
+    return {
+      id: user.id,
+      token: login.accessToken,
+      refreshToken: login.refreshToken,
+    };
   };
   const owner = await account('submitowner');
   const other = await account('submitother');
@@ -919,6 +923,151 @@ try {
     await blocker.end();
   }
   await assertUnsubmitted(blocked.id);
+
+  const scopedOwner = await account('submitreauth');
+  const scopedPhone = '01000000191';
+  await prisma.user.update({
+    where: { id: scopedOwner.id },
+    data: {
+      twoFactorStatus: 'ENABLED',
+      twoFactorPhoneNumber: scopedPhone,
+      twoFactorEnabledDate: new Date(),
+    },
+  });
+  const authorized = await draft(
+    {
+      ...valid,
+      officialUrl: 'https://scoped-submission.example.com',
+      mainImageCollectionId: (await image(scopedOwner)).id,
+      logoCollectionId: null,
+      evidenceCollectionId: null,
+    },
+    scopedOwner,
+  );
+  const unrelated = await draft({}, scopedOwner);
+  const sendScoped = (applicationId, user = scopedOwner, options = {}) =>
+    json('/two-factor/verifications', user.token, {
+      method: 'POST',
+      body: { listingApplicationId: applicationId },
+      status: 201,
+      ...options,
+    });
+  const confirmScoped = (applicationId, user = scopedOwner, options = {}) =>
+    json('/two-factor/verifications/confirm', user.token, {
+      method: 'POST',
+      body: {
+        code: smsCodes.get(scopedPhone),
+        listingApplicationId: applicationId,
+      },
+      ...options,
+    });
+  await submit(authorized, scopedOwner, {
+    status: 403,
+    code: 'TWO_FACTOR_REQUIRED',
+  });
+  await sendScoped(first.id, scopedOwner, {
+    status: 404,
+    code: 'LISTING_APPLICATION_NOT_FOUND',
+  });
+  await sendScoped(authorized.id);
+  await sendScoped(unrelated.id, scopedOwner, {
+    status: 429,
+    code: 'VERIFICATION_RESEND_TOO_SOON',
+  });
+  await confirmScoped(unrelated.id, scopedOwner, {
+    status: 404,
+    code: 'VERIFICATION_NOT_FOUND',
+  });
+  const secondLogin = await json('/auth/login', null, {
+    method: 'POST',
+    body: { loginId: 'submitreauth', password },
+  });
+  const separateSession = {
+    token: secondLogin.accessToken,
+    refreshToken: secondLogin.refreshToken,
+  };
+  await confirmScoped(authorized.id, separateSession, {
+    status: 404,
+    code: 'VERIFICATION_NOT_FOUND',
+  });
+  await confirmScoped(authorized.id);
+  const expireCommonVerification = () =>
+    prisma.user.update({
+      where: { id: scopedOwner.id },
+      data: { twoFactorVerifiedDate: new Date(Date.now() - 11 * 60_000) },
+    });
+  await expireCommonVerification();
+  await submit(unrelated, scopedOwner, {
+    status: 403,
+    code: 'TWO_FACTOR_REQUIRED',
+  });
+  await submit(authorized, separateSession, {
+    status: 403,
+    code: 'TWO_FACTOR_REQUIRED',
+  });
+  const expiredOrder = await request('/orders', scopedOwner.token, {
+    method: 'POST',
+    body: {
+      clientOrderId: randomUUID(),
+      stockId: 1,
+      side: 'BUY',
+      price: 5000,
+      qty: 1,
+    },
+    status: 403,
+    code: 'TWO_FACTOR_REQUIRED',
+  });
+  assert.equal(expiredOrder.error.details.action, 'ORDER_ACTIVATION');
+  const expiredPhone = await request(
+    '/two-factor/phone-verifications',
+    scopedOwner.token,
+    {
+      method: 'POST',
+      body: { phoneNumber: '01000000192' },
+      status: 403,
+      code: 'TWO_FACTOR_REQUIRED',
+    },
+  );
+  assert.equal(expiredPhone.error.details.action, 'PHONE_CHANGE');
+  const rotated = await json('/auth/refresh', null, {
+    method: 'POST',
+    body: { refreshToken: scopedOwner.refreshToken },
+  });
+  const rotatedOwner = { token: rotated.accessToken };
+  const savedAfterExpiry = await json(
+    `${drafts}/${authorized.id}`,
+    rotatedOwner.token,
+    {
+      method: 'PATCH',
+      body: {
+        currentStep: 4,
+        data: {
+          evidenceDescription: '같은 신청서의 인증 후 보완한 자료 설명입니다.',
+        },
+      },
+    },
+  );
+  const scopedSubmission = await submit(savedAfterExpiry, rotatedOwner, {
+    instance: 1,
+  });
+  assert.equal(scopedSubmission.status, 'SUBMITTED');
+  const authorizedRow = await prisma.listingApplication.findUniqueOrThrow({
+    where: { id: authorized.id },
+  });
+  assert.equal(authorizedRow.submissionAuthorizationKey, null);
+  await sendScoped(unrelated.id, separateSession);
+  await confirmScoped(unrelated.id, separateSession);
+  await expireCommonVerification();
+  await json('/auth/logout', null, {
+    method: 'POST',
+    body: { refreshToken: separateSession.refreshToken },
+  });
+  await submit(unrelated, separateSession, {
+    status: 401,
+    code: 'AUTH_UNAUTHORIZED',
+  });
+  await assertUnsubmitted(unrelated.id);
+
   const totals = await prisma.listingApplication.groupBy({
     by: ['applicationNumber'],
     where: { applicationNumber: { not: null } },
@@ -935,6 +1084,9 @@ try {
       realSmsSent: false,
       scenarios: [
         'real-2fa-setup-and-reauthentication',
+        'same-draft-authorization-after-10-minutes-and-token-rotation',
+        'scoped-code-isolation-and-logout',
+        'first-order-and-phone-change-still-require-recent-auth',
         'ownership-and-input-validation',
         'optional-step3',
         'optional-evidence-required-description',
