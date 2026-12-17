@@ -39,6 +39,7 @@ export class ListingSubmissionService {
     userId: number,
     id: number,
     dto: SubmitListingReqDto,
+    sessionId?: string,
   ): Promise<ListingSubmissionResDto> {
     if (
       ![userId, id].every(
@@ -85,6 +86,11 @@ export class ListingSubmissionService {
               userId,
               TwoFactorAction.LISTING_SUBMIT,
               tx,
+              {
+                applicationId: id,
+                sessionId,
+                authorizationKey: app.submissionAuthorizationKey,
+              },
             );
 
             if (
@@ -146,6 +152,11 @@ export class ListingSubmissionService {
               userId,
               TwoFactorAction.LISTING_SUBMIT,
               tx,
+              {
+                applicationId: id,
+                sessionId,
+                authorizationKey: app.submissionAuthorizationKey,
+              },
             );
             const finalFields = [1, 2, 3, 4].flatMap((step) =>
               validateListingStepFields(step, data, now).map((issue) => ({
@@ -169,6 +180,7 @@ export class ListingSubmissionService {
                 applicationNumber,
                 submittedAt: now,
                 status: Status.SUBMITTED,
+                submissionAuthorizationKey: null,
               },
             });
             return this.result(updated, false);

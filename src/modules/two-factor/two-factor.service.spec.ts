@@ -316,6 +316,7 @@ describe('TwoFactorService', () => {
         PHONE,
         `1:${PHONE}`,
         'kimmt1234@gmail.com',
+        `1:${PHONE}`,
       );
       expect(verifiedUntil.getTime() - Date.now()).toBeGreaterThan(9 * MINUTE);
       expect(user.update).toHaveBeenCalledWith({

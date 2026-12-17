@@ -5,6 +5,7 @@ import { Role } from '../../generated/prisma/client.js';
 export interface AuthUser {
   userId: number;
   role: Role;
+  sessionId?: string;
 }
 
 export interface AuthenticatedRequest extends Request {

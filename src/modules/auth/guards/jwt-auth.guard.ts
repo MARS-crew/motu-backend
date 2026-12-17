@@ -13,6 +13,7 @@ interface AccessTokenPayload {
   sub: number;
   role: Role;
   authVersion?: number;
+  sid?: string;
 }
 
 /**
@@ -64,7 +65,11 @@ export class JwtAuthGuard implements CanActivate {
       payload.sub,
       payload.authVersion ?? 0,
     );
-    request.user = { userId: payload.sub, role: payload.role };
+    request.user = {
+      userId: payload.sub,
+      role: payload.role,
+      ...(payload.sid && { sessionId: payload.sid }),
+    };
     return true;
   }
 }

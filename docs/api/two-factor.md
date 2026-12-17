@@ -13,7 +13,7 @@
 |------|------|
 | 인증번호 | 6자리, 5분 유효, 재발송 30초 후 ([인증번호 공통 규칙](auth.md#인증번호-공통-규칙)과 같음) |
 | 연속 실패 제한 | **5회 연속** 틀리면 30분 동안 SMS 인증만 제한 (`429 TWO_FACTOR_LOCKED`). 계정은 잠기지 않습니다. 인증번호를 바꿔 받아도 횟수는 이어집니다. 성공하면 0회로 돌아갑니다 |
-| 재인증 유효시간 | SMS 인증 성공 후 **10분** 동안 중요 기능을 다시 묻지 않습니다 |
+| 공통 재인증 유효시간 | SMS 인증 성공 후 **10분** 동안 중요 기능을 다시 묻지 않습니다. 상장 신청은 [해당 신청서에 연결한 인증](listing-applications.md#2차-보안과-프론트-흐름)을 같은 로그인에서 최초 접수까지 재사용할 수 있습니다 |
 | 재인증이 필요한 기능 | 주문 기능 최초 활성화(2차 보안 설정 계정만), 등록 휴대폰 변경, [상장 신청 최종 제출](listing-applications.md#최초-최종-제출-usr-lst-0607) |
 | 설정 상태 | `NOT_SET` 미설정 / `ENABLED` 설정 완료 / `DISABLED` 해제 |
 
@@ -69,7 +69,7 @@
 |------|------|
 | 화면 | USR-AUTH-009, 009-S01, 009-S02 (공통 SMS 2차 보안) |
 | API | ① `POST /api/two-factor/verifications` ② `POST /api/two-factor/verifications/confirm` |
-| 요청 | ① 없음 (등록 휴대폰으로 보냄) ② `code` |
+| 요청 | ① 없음 (등록 휴대폰으로 보냄) ② `code`. 상장 신청에 연결하려면 ①② 모두 같은 `listingApplicationId`를 추가 |
 | 응답 | ① `maskedPhoneNumber`, `expiresAt`, `resendAvailableAt`, `remainingAttempts` ② `verifiedUntil` |
 
 **흐름**: 중요 기능 API가 `403 TWO_FACTOR_REQUIRED`(`details.action`)를 내려주면 → 공통 2차 보안 화면에서 ①② → 성공하면 **막혔던 요청을 그대로 다시 보냅니다.** (`action`으로 진입 사유 문구를 고릅니다)
@@ -79,6 +79,8 @@
 | `ORDER_ACTIVATION` | 주문 기능 최초 활성화 |
 | `PHONE_CHANGE` | 등록 휴대폰 번호 변경 |
 | `LISTING_SUBMIT` | 상장 신청서 최종 제출 |
+
+상장 신청서 ID를 지정한 인증번호는 같은 신청서와 로그인에서만 확인할 수 있습니다. 공통 인증과 신청별 인증은 기존 SMS 재발송 대기를 공유합니다. 같은 로그인에서 해당 신청서에 연결한 인증은 공통 `verifiedUntil`이 지나도 최초 제출에 사용할 수 있습니다. [상장 신청 연동 흐름](listing-applications.md#2차-보안과-프론트-흐름)을 참고하세요.
 
 | 에러 | 상황 | 화면 처리 |
 |------|------|------|
@@ -98,7 +100,7 @@
 
 ### 다른 기능에서 쓰기 (백엔드)
 
-`TwoFactorModule`을 import하고 `TwoFactorService.requireVerification(userId, TwoFactorAction.LISTING_SUBMIT, tx?)`을 호출합니다. 최종 제출은 회원 잠금을 획득한 같은 트랜잭션을 전달해 최신 설정과 인증을 읽고, 첨부·번호 잠금 대기 후에도 다시 검사합니다. 미설정 또는 등록 번호가 없으면 409 `TWO_FACTOR_NOT_ENABLED`, 10분 안에 재인증하지 않았으면 403 `TWO_FACTOR_REQUIRED`를 던집니다. 인증 성공 후 프론트가 최초 submit 요청을 다시 전송하며, 이 API에서 SMS를 추가 발송하지 않습니다.
+`TwoFactorModule`의 `TwoFactorService.requireVerification`에 회원 ID, 작업, 트랜잭션을 전달합니다. 상장 최종 제출은 신청서 ID·현재 로그인 세션·신청에 저장된 인증값도 전달합니다. 미설정 또는 등록 번호가 없으면 409 `TWO_FACTOR_NOT_ENABLED`, 신청서 인증과 공통 최근 인증이 모두 없으면 403 `TWO_FACTOR_REQUIRED`를 반환합니다. 제출은 같은 트랜잭션에서 첨부·번호 잠금 대기 후에도 검증하고, 별도 SMS를 발송하지 않습니다.
 
 ## 프론트 연동 체크리스트
 
