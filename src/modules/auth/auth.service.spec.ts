@@ -152,6 +152,7 @@ describe('AuthService', () => {
         sub: 1,
         role: 'USER',
         authVersion: 0,
+        sid: expect.any(String),
       });
       expect(adminLoginHistories.recordFailure).not.toHaveBeenCalled();
       expect(adminLoginHistories.recordSuccess).not.toHaveBeenCalled();
