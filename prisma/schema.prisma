@@ -348,6 +348,8 @@ model RefreshToken {
   pushInstallations PushInstallation[]
   id                Int                @id @default(autoincrement()) @map("refresh_token_id")
   userId            Int                @map("user_id")
+  /// Refresh 토큰을 회전해도 유지되는 로그인 세션 ID.
+  sessionId         String             @default(dbgenerated("gen_random_uuid()")) @map("session_id") @db.Uuid
   tokenHash         String             @unique @map("token_hash") @db.VarChar(64)
   expiresAt         DateTime           @map("expires_at") @db.Timestamptz(3)
   /// 재발급·로그아웃·비밀번호 변경 등으로 폐기된 시각
@@ -357,6 +359,7 @@ model RefreshToken {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([sessionId])
   @@map("refresh_tokens")
 }
 
@@ -953,6 +956,8 @@ model ListingApplication {
   /// 작성 중 입력값. 최종 제출 시 전체 검증 후 보존하며, 승인 확정값은 approvalData에 별도 기록한다.
   draftData             Json                         @default("{}") @map("draft_data")
   lastSavedAt           DateTime                     @default(now()) @map("last_saved_at") @db.Timestamptz(3)
+  /// 최초 제출 재인증을 현재 로그인과 2차 보안 등록 상태에 연결한 해시.
+  submissionAuthorizationKey String?                @map("submission_authorization_key") @db.VarChar(64)
   expiresAt             DateTime                     @map("expires_at") @db.Timestamptz(3)
   deletedDate           DateTime?                    @map("deleted_date") @db.Timestamptz(3)
   createDate            DateTime                     @default(now()) @map("create_date") @db.Timestamptz(3)
