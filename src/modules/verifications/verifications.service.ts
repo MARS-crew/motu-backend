@@ -115,6 +115,7 @@ export class VerificationsService {
     phoneNumber: string,
     target: string = phoneNumber,
     accountEmail: string | null = null,
+    cooldownGroup?: string,
   ): Promise<SentVerification> {
     return this.sendCode(
       VerificationChannel.SMS,
@@ -122,6 +123,7 @@ export class VerificationsService {
       target,
       phoneNumber,
       accountEmail !== null && isReservedTestAddress(accountEmail),
+      cooldownGroup,
     );
   }
 
@@ -181,13 +183,31 @@ export class VerificationsService {
     target: string,
     recipient: string,
     testAccount = false,
+    cooldownGroup?: string,
   ): Promise<SentVerification> {
     const now = new Date();
     const latest = await this.findLatestPending(channel, purpose, target);
+    // 공통·신청별 코드가 구분되어도 계정의 SMS 재발송 대기는 공유한다.
+    const lastSent = cooldownGroup
+      ? await this.prisma.verification.findFirst({
+          where: {
+            channel,
+            purpose,
+            consumedAt: null,
+            sentAt: { not: null },
+            OR: [
+              { target: cooldownGroup },
+              { target: { startsWith: `${cooldownGroup}:` } },
+            ],
+          },
+          orderBy: { sentAt: 'desc' },
+          select: { sentAt: true },
+        })
+      : latest;
 
     if (
-      latest?.sentAt &&
-      now.getTime() - latest.sentAt.getTime() < RESEND_COOLDOWN_MS
+      lastSent?.sentAt &&
+      now.getTime() - lastSent.sentAt.getTime() < RESEND_COOLDOWN_MS
     ) {
       // 화면을 다시 열었을 때도 버튼을 언제 풀지 알 수 있도록 시각을 같이 준다.
       throw new BusinessException(
@@ -195,7 +215,7 @@ export class VerificationsService {
         undefined,
         {
           resendAvailableAt: new Date(
-            latest.sentAt.getTime() + RESEND_COOLDOWN_MS,
+            lastSent.sentAt.getTime() + RESEND_COOLDOWN_MS,
           ),
         },
       );
