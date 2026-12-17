@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService, TokenExpiredError } from '@nestjs/jwt';
@@ -285,7 +285,7 @@ export class AuthService {
     this.assertLoginAllowed(user);
 
     // 세션 교체와 기기 연결 이동을 같은 트랜잭션으로 처리한다.
-    return this.issueTokens(user, undefined, saved.id);
+    return this.issueTokens(user, undefined, saved.id, saved.sessionId);
   }
 
   async logout(refreshToken: string): Promise<void> {
@@ -620,11 +620,13 @@ export class AuthService {
     user: Pick<User, 'id' | 'role' | 'authVersion'>,
     onIssued?: (tx: Prisma.TransactionClient) => Promise<void>,
     rotatingTokenId?: number,
+    sessionId: string = randomUUID(),
   ): Promise<RefreshTokenResDto> {
     const accessToken = await this.jwtService.signAsync({
       sub: user.id,
       role: user.role,
       authVersion: user.authVersion,
+      sid: sessionId,
     });
     const refreshToken = randomBytes(REFRESH_TOKEN_BYTES).toString('base64url');
     const refreshDays = this.config.get('JWT_REFRESH_EXPIRES_IN_DAYS', {
@@ -670,6 +672,7 @@ export class AuthService {
       const issued = await tx.refreshToken.create({
         data: {
           userId: user.id,
+          sessionId,
           tokenHash: this.hashToken(refreshToken),
           expiresAt: new Date(Date.now() + refreshDays * DAY_MS),
         },
